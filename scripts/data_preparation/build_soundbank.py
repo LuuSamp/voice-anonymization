@@ -8,15 +8,19 @@ import json
 import sys
 from pathlib import Path
 
-_REPO = Path(__file__).resolve().parent.parent
-if str(_REPO) not in sys.path:
-    sys.path.insert(0, str(_REPO))
+_SCRIPTS_DIR = Path(__file__).resolve().parents[1]
+if str(_SCRIPTS_DIR) not in sys.path:
+    sys.path.insert(0, str(_SCRIPTS_DIR))
+
+from _common import REPO_ROOT, ensure_repo_on_path
+
+ensure_repo_on_path()
 
 from src.data_preparation.soundbank.build import AdapterSpec, build_soundbank
 
 
 def _repo_root() -> Path:
-    return _REPO
+    return REPO_ROOT
 
 
 def _spec_from_cli(args: argparse.Namespace) -> AdapterSpec:

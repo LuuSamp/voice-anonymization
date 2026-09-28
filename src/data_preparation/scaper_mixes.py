@@ -328,8 +328,14 @@ def generate_voice_stem_from_jams(
     out_path: Path,
     *,
     target_sr: int | None = None,
+    foreground_labels: set[str] | None = None,
 ) -> np.ndarray:
-    """Regenerate foreground-only audio from a Scaper JAMS file."""
+    """Regenerate foreground-only audio from a Scaper JAMS file.
+
+    If ``foreground_labels`` is set, only events whose Scaper label is in that
+    set are included (e.g. ``{\"speech\"}`` for source-count mixes that also
+    contain interferer events). ``None`` keeps all foreground events.
+    """
     jam = jams.load(str(jams_path))
     anns = jam.annotations.search(namespace="scaper")
     if not anns:
@@ -337,6 +343,10 @@ def generate_voice_stem_from_jams(
 
     ann = anns[0]
     fg_obs = [obs for obs in ann.data if obs.value.get("role") == "foreground"]
+    if foreground_labels is not None:
+        fg_obs = [
+            obs for obs in fg_obs if obs.value.get("label") in foreground_labels
+        ]
     if not fg_obs:
         duration = float(ann.sandbox.scaper.get("duration", 0))
         sr = int(ann.sandbox.scaper.get("sr", target_sr or 16000))

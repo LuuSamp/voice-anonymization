@@ -1,0 +1,13 @@
+# Named U-Net training datasets (pair manifests).
+# Resolve with: python scripts/source_separation/train_unet.py --train-set <id>
+
+train_sets:
+  snr_cohen_hadria:
+    label: "SNR Cohen–Hadria (SONYC+Vox)"
+    manifest: data/processed/unet/train_pairs.csv
+    checkpoint_dir: checkpoints/unet_run1
+
+  source_count:
+    label: "Source-count (interferer tiers)"
+    manifest: data/processed/unet/train_pairs_sources.csv
+    checkpoint_dir: checkpoints/unet_sources_run1

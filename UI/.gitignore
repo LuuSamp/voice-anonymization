@@ -1,0 +1,6 @@
+node_modules
+dist
+
+audio/
+catalog.json
+difficulty.json

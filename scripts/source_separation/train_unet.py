@@ -8,7 +8,8 @@ mono WAVs; files are resampled to 16 kHz). Does **not** depend on ``voice_blurri
 
 Example::
 
-  python scripts/train_unet.py --manifest data/pairs.csv --checkpoint-dir checkpoints/run1
+  python scripts/source_separation/train_unet.py --train-set source_count
+  python scripts/source_separation/train_unet.py --manifest data/processed/unet/train_pairs.csv --checkpoint-dir checkpoints/unet_run1
 """
 
 from __future__ import annotations
@@ -23,11 +24,16 @@ import numpy as np
 import torch
 from torch.utils.data import DataLoader, Dataset
 
-_REPO = Path(__file__).resolve().parent.parent
-if str(_REPO) not in sys.path:
-    sys.path.insert(0, str(_REPO))
+_SCRIPTS_DIR = Path(__file__).resolve().parents[1]
+if str(_SCRIPTS_DIR) not in sys.path:
+    sys.path.insert(0, str(_SCRIPTS_DIR))
+
+from _common import ensure_repo_on_path
+
+ensure_repo_on_path()
 
 from src.source_separation.losses import masked_l1_loss
+from src.source_separation.registry import DEFAULT_TRAIN_SETS, resolve_train_set
 from src.source_separation.stft import STFTConfig, waveform_to_magnitude
 from src.source_separation.unet import VoiceSeparationUNet
 
@@ -112,10 +118,22 @@ def load_manifest(path: Path) -> list[tuple[str, str]]:
     return rows
 
 
-def main() -> None:
+def parse_args(argv: list[str] | None = None) -> argparse.Namespace:
     p = argparse.ArgumentParser(description="Train VoiceSeparationUNet (Cohen–Hadria 2019).")
-    p.add_argument("--manifest", type=Path, required=True, help="CSV with mix_wav,voice_wav")
-    p.add_argument("--checkpoint-dir", type=Path, required=True)
+    p.add_argument(
+        "--train-set",
+        type=str,
+        default=None,
+        help="Named train set id from configs/train_sets.yaml (sets manifest + checkpoint-dir)",
+    )
+    p.add_argument(
+        "--train-sets-config",
+        type=Path,
+        default=DEFAULT_TRAIN_SETS,
+        help="Path to train_sets.yaml",
+    )
+    p.add_argument("--manifest", type=Path, default=None, help="CSV with mix_wav,voice_wav")
+    p.add_argument("--checkpoint-dir", type=Path, default=None)
     p.add_argument("--epochs", type=int, default=5)
     p.add_argument("--batch-size", type=int, default=4)
     p.add_argument("--lr", type=float, default=1e-3)
@@ -128,13 +146,32 @@ def main() -> None:
         choices=("auto", "cuda", "cpu", "mps"),
         help="Training device. 'auto' prefers cuda, then mps, then cpu.",
     )
-    args = p.parse_args()
+    return p.parse_args(argv)
+
+
+def main(argv: list[str] | None = None) -> None:
+    args = parse_args(argv)
+
+    manifest = args.manifest
+    checkpoint_dir = args.checkpoint_dir
+    if args.train_set:
+        try:
+            entry = resolve_train_set(args.train_set, config_path=args.train_sets_config)
+        except KeyError as exc:
+            raise SystemExit(str(exc)) from exc
+        if manifest is None:
+            manifest = entry["manifest"]
+        if checkpoint_dir is None:
+            checkpoint_dir = entry["checkpoint_dir"]
+        print(f"train_set={args.train_set}  manifest={manifest}  checkpoint_dir={checkpoint_dir}")
+    if manifest is None or checkpoint_dir is None:
+        raise SystemExit("Provide --train-set and/or both --manifest and --checkpoint-dir")
 
     torch.manual_seed(args.seed)
     np.random.seed(args.seed)
 
     config = STFTConfig()
-    rows = load_manifest(args.manifest)
+    rows = load_manifest(Path(manifest))
     ds = PairManifestDataset(rows, config, seed=args.seed)
     if args.device == "cuda":
         device = torch.device("cuda")
@@ -165,7 +202,8 @@ def main() -> None:
     opt = torch.optim.Adam(model.parameters(), lr=args.lr)
     print(f"Using device: {device}")
 
-    args.checkpoint_dir.mkdir(parents=True, exist_ok=True)
+    checkpoint_dir = Path(checkpoint_dir)
+    checkpoint_dir.mkdir(parents=True, exist_ok=True)
 
     for epoch in range(1, args.epochs + 1):
         model.train()
@@ -184,7 +222,7 @@ def main() -> None:
         avg = total / max(n_batches, 1)
         print(f"epoch {epoch}/{args.epochs}  loss={avg:.6f}")
 
-    ckpt_path = args.checkpoint_dir / "unet_voice_sep.pt"
+    ckpt_path = checkpoint_dir / "unet_voice_sep.pt"
     torch.save(
         {
             "model_state_dict": model.state_dict(),

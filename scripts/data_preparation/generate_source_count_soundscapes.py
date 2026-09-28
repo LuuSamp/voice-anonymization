@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Generate synthetic training/eval mixes with Scaper."""
+"""Generate Scaper mixes with a fixed speech target and N interferers."""
 
 from __future__ import annotations
 
@@ -10,28 +10,36 @@ from pathlib import Path
 
 import numpy as np
 
-_REPO = Path(__file__).resolve().parent.parent
-if str(_REPO) not in sys.path:
-    sys.path.insert(0, str(_REPO))
+_SCRIPTS_DIR = Path(__file__).resolve().parents[1]
+if str(_SCRIPTS_DIR) not in sys.path:
+    sys.path.insert(0, str(_SCRIPTS_DIR))
 
-from src.data_preparation.scaper_mixes import (
+from _common import ensure_repo_on_path
+
+ensure_repo_on_path()
+
+from src.data_preparation.scaper_source_count import (
     MANIFEST_FIELDS,
-    PRESETS,
     SNR_TIERS,
+    SOURCE_COUNT_TIERS,
     generate_batch,
-    resolve_snr,
+    resolve_snr_for_source_count,
+    resolve_source_count,
 )
 
 
 def parse_args(argv: list[str] | None = None) -> argparse.Namespace:
     p = argparse.ArgumentParser(
-        description="Generate Scaper soundscapes from a built soundbank."
+        description=(
+            "Generate Scaper soundscapes with one speech event and N non-speech "
+            "interferers (source-count difficulty). SNR is controlled separately."
+        )
     )
     p.add_argument(
         "--soundbank",
         type=Path,
         required=True,
-        help="Soundbank root (contains foreground/ and background/)",
+        help="Soundbank with background/, foreground/speech/, foreground/interferer/",
     )
     p.add_argument(
         "--out-dir",
@@ -39,15 +47,21 @@ def parse_args(argv: list[str] | None = None) -> argparse.Namespace:
         required=True,
         help="Output directory for mixes, jams, and manifest CSV",
     )
-    p.add_argument(
-        "--preset",
-        choices=tuple(PRESETS.keys()),
-        default="train",
-        help="Event layout preset (SNR controlled separately)",
-    )
     p.add_argument("--seed", type=int, default=0)
     p.add_argument("--target-sr", type=int, default=16000)
     p.add_argument("--max-mixes", type=int, default=None)
+    p.add_argument(
+        "--source-count-tier",
+        choices=tuple(SOURCE_COUNT_TIERS.keys()),
+        default=None,
+        help="Interferer-count tier: sparse=1, moderate=3, dense=6",
+    )
+    p.add_argument(
+        "--n-interferers",
+        type=int,
+        default=None,
+        help="Exact interferer count (overrides --source-count-tier)",
+    )
     p.add_argument(
         "--snr-min",
         type=float,
@@ -64,19 +78,19 @@ def parse_args(argv: list[str] | None = None) -> argparse.Namespace:
         "--snr-tier",
         choices=tuple(SNR_TIERS.keys()),
         default=None,
-        help="Convenience SNR range: low 0-6, medium 6-15, high 15-30 dB",
+        help="SNR range while sweeping source count (default: medium)",
     )
     p.add_argument(
         "--out-subdir",
         type=str,
         default=None,
-        help="Subdirectory under --out-dir for WAVs (default: preset name)",
+        help="Subdirectory under --out-dir for WAVs",
     )
     p.add_argument(
         "--manifest-name",
         type=str,
         default=None,
-        help="Manifest CSV filename (default: manifest_{preset}.csv or manifest_eval_{tier}.csv)",
+        help="Manifest CSV filename (default: manifest_sources_{tier}.csv)",
     )
     p.add_argument(
         "--no-peak-limit",
@@ -86,13 +100,10 @@ def parse_args(argv: list[str] | None = None) -> argparse.Namespace:
     return p.parse_args(argv)
 
 
-def _default_manifest_name(preset: str, snr_tier: str | None, snr: tuple[float, float]) -> str:
-    if preset == "eval" and snr_tier:
-        return f"manifest_eval_{snr_tier}.csv"
-    if preset == "eval":
-        lo, hi = snr
-        return f"manifest_eval_snr_{lo:g}_{hi:g}.csv"
-    return f"manifest_{preset}.csv"
+def _default_manifest_name(source_count) -> str:
+    if source_count.tier:
+        return f"manifest_sources_{source_count.tier}.csv"
+    return f"manifest_sources_n{source_count.n_interferers}.csv"
 
 
 def write_manifest(path: Path, rows: list[dict]) -> None:
@@ -109,14 +120,17 @@ def main(argv: list[str] | None = None) -> int:
     if not args.soundbank.is_dir():
         raise SystemExit(f"Soundbank not found: {args.soundbank}")
 
-    snr = resolve_snr(args.snr_min, args.snr_max, args.snr_tier, args.preset)
+    source_count = resolve_source_count(args.n_interferers, args.source_count_tier)
+    snr, snr_tier = resolve_snr_for_source_count(
+        args.snr_min, args.snr_max, args.snr_tier
+    )
     rng = np.random.default_rng(args.seed)
     peak_norm = not args.no_peak_limit
 
     rows = generate_batch(
         soundbank_root=args.soundbank,
-        preset_name=args.preset,
         out_dir=args.out_dir,
+        source_count=source_count,
         snr=snr,
         rng=rng,
         target_sr=args.target_sr,
@@ -124,15 +138,15 @@ def main(argv: list[str] | None = None) -> int:
         peak_norm=peak_norm,
         out_subdir=args.out_subdir,
         seed=args.seed,
+        snr_tier=snr_tier,
     )
 
-    manifest_name = args.manifest_name or _default_manifest_name(
-        args.preset, args.snr_tier, (snr.min_db, snr.max_db)
-    )
+    manifest_name = args.manifest_name or _default_manifest_name(source_count)
     manifest_path = args.out_dir / manifest_name
     write_manifest(manifest_path, rows)
 
     print(f"Wrote {len(rows)} mixes under {args.out_dir}")
+    print(f"Interferers: {source_count.n_interferers} (tier={source_count.tier!r})")
     print(f"SNR range: {snr.min_db:.1f} – {snr.max_db:.1f} dB")
     print(f"Manifest: {manifest_path}")
     return 0

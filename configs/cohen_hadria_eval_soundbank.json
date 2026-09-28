@@ -11,7 +11,7 @@
     "adapter": "voxceleb",
     "role": "foreground",
     "label": "speech",
-    "vox_set": "test",
+    "vox_set": "dev",
     "vox_root": "datasets/voxceleb1-audio-wav-files-for-india-celebrity",
     "meta_path": "datasets/voxceleb1-audio-wav-files-for-india-celebrity/vox1_meta.csv"
   }

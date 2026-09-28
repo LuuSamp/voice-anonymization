@@ -11,9 +11,13 @@ import librosa
 import numpy as np
 import soundfile as sf
 
-_REPO = Path(__file__).resolve().parent.parent
-if str(_REPO) not in sys.path:
-    sys.path.insert(0, str(_REPO))
+_SCRIPTS_DIR = Path(__file__).resolve().parents[1]
+if str(_SCRIPTS_DIR) not in sys.path:
+    sys.path.insert(0, str(_SCRIPTS_DIR))
+
+from _common import ensure_repo_on_path
+
+ensure_repo_on_path()
 
 from src.pipeline import anonymize_audio
 from src.source_separation import load_unet_checkpoint

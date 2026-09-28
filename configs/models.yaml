@@ -1,0 +1,15 @@
+# Served VoiceSeparationUNet checkpoints (same architecture; different train sets).
+# API: GET /models; POST /separate|run_pipeline with form field model=<id>
+
+default: unet_snr
+
+models:
+  unet_snr:
+    label: "U-Net SNR (Cohen–Hadria)"
+    train_set: snr_cohen_hadria
+    checkpoint: checkpoints/unet_run1/unet_voice_sep.pt
+
+  unet_sources:
+    label: "U-Net source-count"
+    train_set: source_count
+    checkpoint: checkpoints/unet_sources_run1/unet_voice_sep.pt

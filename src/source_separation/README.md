@@ -24,4 +24,4 @@ This attribution is also discussed in the voice anonymization reference:
 
 This code is research-oriented and may differ from the exact implementation details in the original paper.
 
-Synthetic training mixes are generated via `src/data_preparation/` and `scripts/build_soundbank.py` / `scripts/generate_soundscapes.py` (see root `README.md`).
+Synthetic training mixes are generated via `src/data_preparation/` and `scripts/data_preparation/build_soundbank.py` / `scripts/data_preparation/generate_soundscapes.py` (see root `README.md`).

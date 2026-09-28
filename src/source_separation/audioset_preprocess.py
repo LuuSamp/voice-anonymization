@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import csv
+import io
 from dataclasses import dataclass
 from pathlib import Path
 
@@ -110,28 +111,38 @@ def _outputs_complete(paths: dict[str, Path]) -> bool:
     return wav_ok and spec_ok
 
 
-def save_spec_png(y: np.ndarray, sr: int, path: Path, *, title: str = "") -> None:
-    """Write spectrogram PNG without changing the process matplotlib backend."""
+def spec_png_bytes(y: np.ndarray, sr: int) -> bytes:
+    """Return a bare spectrogram PNG (no axes/title); STFT settings match the notebook."""
     import matplotlib
 
-    path.parent.mkdir(parents=True, exist_ok=True)
     S = np.abs(librosa.stft(y, n_fft=SPEC_N_FFT, hop_length=SPEC_HOP))
     S_db = librosa.amplitude_to_db(S, ref=np.max)
+    buf = io.BytesIO()
     with matplotlib.rc_context({"backend": "Agg"}):
         fig, ax = plt.subplots(figsize=(4, 2.2))
+        fig.patch.set_facecolor("black")
+        ax.set_facecolor("black")
         librosa.display.specshow(
             S_db,
             sr=sr,
             hop_length=SPEC_HOP,
-            x_axis="time",
-            y_axis="hz",
             ax=ax,
         )
-        if title:
-            ax.set_title(title, fontsize=8)
-        fig.tight_layout()
-        fig.savefig(path, dpi=80)
+        ax.set_axis_off()
+        fig.savefig(buf, dpi=80, bbox_inches="tight", pad_inches=0, facecolor=fig.get_facecolor(), format="png")
         plt.close(fig)
+    return buf.getvalue()
+
+
+def save_spec_png(y: np.ndarray, sr: int, path: Path, *, title: str = "") -> None:
+    """Write a bare spectrogram PNG (no axes/title); STFT settings match the notebook.
+
+    ``title`` is accepted for call-site compatibility but not drawn (UI tiles label stems).
+    """
+    _ = title
+    path.parent.mkdir(parents=True, exist_ok=True)
+    path.write_bytes(spec_png_bytes(y, sr))
+
 
 
 def _process_one_clip(

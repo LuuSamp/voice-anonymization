@@ -5,6 +5,12 @@ checkpoints/*
 pdf-material/*
 datasets/*
 data/**
+docs/logs/
+docs/brainstorms/
+results/*
+!results/.gitkeep
+UI/node_modules/
+UI/dist/
 !data/.gitignore
 !data/*/
 !data/*/.gitkeep
@@ -16,6 +22,13 @@ data/**
 *.mp3.gz
 *.m4a.gz
 *.flac.gz
+
+*.pth 
+*.pt
+*.png
+*.tsbuildinfo
+.DS_Store
+Thumbs.db
 
 # Byte-compiled / optimized / DLL files
 __pycache__/

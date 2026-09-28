@@ -32,13 +32,14 @@ def _align_len(y: np.ndarray, n: int) -> np.ndarray:
     return out
 
 
-def _blur_voice(
+def blur_audio(
     voice_est: np.ndarray,
     sr: int,
     blur_mode: str,
     low_pass_kwargs: dict[str, Any] | None = None,
     mfcc_kwargs: dict[str, Any] | None = None,
 ) -> tuple[np.ndarray, int]:
+    """Apply low-pass, MFCC, or cascade blur. Returns ``(waveform, sr)``."""
     low_pass_kwargs = low_pass_kwargs or {}
     mfcc_kwargs = mfcc_kwargs or {}
     mode = blur_mode.lower()
@@ -65,7 +66,7 @@ def anonymize_audio(
 ) -> AnonymizationResult:
     """Run full pipeline and return all intermediate and final signals."""
     voice_est, background_est, sr_sep = separate_voice(y_mix, sr, model, config, device)
-    blurred_voice, sr_blur = _blur_voice(
+    blurred_voice, sr_blur = blur_audio(
         voice_est,
         sr_sep,
         blur_mode=blur_mode,
