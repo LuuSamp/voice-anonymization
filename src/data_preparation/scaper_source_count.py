@@ -310,12 +310,12 @@ def resolve_snr_for_source_count(
     snr_max: float | None,
     snr_tier: str | None,
 ) -> tuple[SnrRange, str | None]:
-    """Resolve SNR; default medium when sweeping source count."""
+    """Resolve SNR; default 0 dB (point) when sweeping source count."""
     if snr_min is not None and snr_max is not None:
         return SnrRange(float(snr_min), float(snr_max)), snr_tier
     if snr_tier is not None:
         return SnrRange.from_tier(snr_tier), snr_tier
-    return SnrRange.from_tier("medium"), "medium"
+    return SnrRange(0.0, 0.0), None
 
 
 __all__ = [

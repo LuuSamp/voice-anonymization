@@ -1,7 +1,6 @@
-import type { CatalogModel } from "../types";
+import type { CatalogModel, Experiment } from "../types";
 
-/** Experiment ids aligned with wip/ui-experiment-catalog (dormant on main until catalogs expose both). */
-export type Experiment = "source_count" | "snr";
+export type { Experiment };
 
 export type TierFilterId = "all" | string;
 

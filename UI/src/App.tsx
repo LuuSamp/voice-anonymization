@@ -4,9 +4,14 @@ import VoiceCard from "./components/VoiceCard";
 import ImportPanel from "./components/ImportPanel";
 import CatalogFilterBar from "./components/filters/CatalogFilterBar";
 import DifficultyPanel from "./difficulty/DifficultyPanel";
+import {
+  defaultExperiment,
+  EXPERIMENT_FILTERS,
+  inferExperimentFromTier,
+  type TierFilterId,
+} from "./filters/catalogFilters";
 import { SharedPlayerProvider } from "./hooks/useSharedPlayer";
-import type { TierFilterId } from "./filters/catalogFilters";
-import type { Catalog, CatalogItem, CatalogModel } from "./types";
+import type { Catalog, CatalogItem, CatalogModel, Experiment } from "./types";
 
 const PAGE_TABS = [
   { id: "mixes" as const, label: "Mixes" },
@@ -17,12 +22,28 @@ const PAGE_TABS = [
 
 const GENERATE_COMMAND = `python scripts/pipeline/generate_ui_samples.py`;
 
-const TIER_RANK: Record<string, number> = { sparse: 0, moderate: 1, dense: 2 };
+const TIER_RANK: Record<string, number> = {
+  sparse: 0,
+  moderate: 1,
+  dense: 2,
+  low: 3,
+  medium: 4,
+  high: 5,
+};
+
+function itemExperiment(item: CatalogItem): Experiment {
+  if (item.experiment === "source_count" || item.experiment === "snr") {
+    return item.experiment;
+  }
+  return inferExperimentFromTier(item.tier);
+}
 
 function sortItems(items: CatalogItem[]): CatalogItem[] {
   return [...items].sort((a, b) => {
     const modelDelta = (a.model ?? "").localeCompare(b.model ?? "");
     if (modelDelta !== 0) return modelDelta;
+    const expDelta = itemExperiment(a).localeCompare(itemExperiment(b));
+    if (expDelta !== 0) return expDelta;
     const tierDelta = (TIER_RANK[a.tier] ?? 99) - (TIER_RANK[b.tier] ?? 99);
     if (tierDelta !== 0) return tierDelta;
     if (a.n_interferers !== b.n_interferers) return a.n_interferers - b.n_interferers;
@@ -54,6 +75,7 @@ export default function App() {
   const [catalog, setCatalog] = useState<Catalog | null>(null);
   const [loadError, setLoadError] = useState(false);
   const [page, setPage] = useState<"mixes" | "difficulty" | "voices" | "import">("mixes");
+  const [experiment, setExperiment] = useState<Experiment>("source_count");
   const [filter, setFilter] = useState<TierFilterId>("all");
   const [modelFilter, setModelFilter] = useState<string | null>(null);
 
@@ -64,16 +86,24 @@ export default function App() {
         return (await response.json()) as Catalog;
       })
       .then((data) => {
+        const items = sortItems(data.items ?? []);
         setCatalog({
           ...data,
-          items: sortItems(data.items ?? []),
+          items,
           voices: [...(data.voices ?? [])].sort((a, b) => a.id.localeCompare(b.id)),
         });
+        setExperiment(defaultExperiment(items.map(itemExperiment)));
       })
       .catch(() => setLoadError(true));
   }, []);
 
   const models = useMemo(() => catalogModels(catalog), [catalog]);
+
+  const availableExperiments = useMemo(() => {
+    const present = new Set((catalog?.items ?? []).map(itemExperiment));
+    const ordered = EXPERIMENT_FILTERS.map((opt) => opt.id).filter((id) => present.has(id));
+    return ordered.length ? ordered : EXPERIMENT_FILTERS.map((opt) => opt.id);
+  }, [catalog]);
 
   useEffect(() => {
     if (!models.length) {
@@ -86,17 +116,24 @@ export default function App() {
     });
   }, [models]);
 
+  useEffect(() => {
+    setFilter("all");
+  }, [experiment]);
+
   const visibleMixes = useMemo(() => {
     let items = catalog?.items ?? [];
+    items = items.filter((item) => itemExperiment(item) === experiment);
     if (modelFilter) items = items.filter((item) => (item.model ?? models[0]?.id) === modelFilter);
     if (filter !== "all") items = items.filter((item) => item.tier === filter);
     return items;
-  }, [catalog, filter, modelFilter, models]);
+  }, [catalog, experiment, filter, modelFilter, models]);
 
   const voices = catalog?.voices ?? [];
   const loading = catalog === null && !loadError;
   const mixesEmpty = loadError || (catalog !== null && catalog.items.length === 0);
   const voicesEmpty = loadError || (catalog !== null && voices.length === 0);
+  const experimentIdsForBar =
+    availableExperiments.length > 1 ? availableExperiments : undefined;
 
   return (
     <div className="page">
@@ -138,6 +175,9 @@ export default function App() {
           modelFilter={modelFilter}
           onModelFilter={setModelFilter}
           blurMode={catalog?.blur_mode ?? null}
+          experiment={experiment}
+          onExperiment={setExperiment}
+          availableExperiments={availableExperiments}
         />
       ) : page === "mixes" ? (
         <>
@@ -150,14 +190,18 @@ export default function App() {
               onModelFilter={setModelFilter}
               tierFilter={filter}
               onTierFilter={setFilter}
+              experiment={experiment}
+              onExperiment={setExperiment}
+              availableExperiments={experimentIdsForBar}
               statusCount={visibleMixes.length}
               blurMode={catalog?.blur_mode ?? null}
+              statusExtra={[experiment === "snr" ? "SNR" : "source count"]}
             />
           )}
           {loading ? null : mixesEmpty ? (
             <EmptyState
               title="No mix samples yet"
-              body="Generate source-count mixes if needed, then run the exporter so this page can load spectrograms and stems."
+              body="Generate mixes if needed, then run the exporter so this page can load spectrograms and stems."
             />
           ) : (
             <SharedPlayerProvider>

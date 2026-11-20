@@ -47,10 +47,12 @@ export default function CatalogFilterBar({
   const showExperiment =
     Boolean(onExperiment) &&
     Array.isArray(availableExperiments) &&
-    availableExperiments.length > 0;
+    availableExperiments.length > 1;
 
   const activeExperiment: Experiment = experiment ?? "source_count";
   const tierOptions = tierFiltersFor(activeExperiment);
+  const tierTitle = activeExperiment === "snr" ? "SNR tier" : "Scene density";
+  const tierAria = activeExperiment === "snr" ? "SNR tier" : "Scene density";
 
   return (
     <div className={["catalog-filter-bar", className].filter(Boolean).join(" ")}>
@@ -95,8 +97,8 @@ export default function CatalogFilterBar({
         </FilterGroup>
       ) : null}
 
-      <FilterGroup title="Scene density">
-        <div className="filters" role="tablist" aria-label="Scene density">
+      <FilterGroup title={tierTitle}>
+        <div className="filters" role="tablist" aria-label={tierAria}>
           {tierOptions.map((option) => (
             <button
               key={option.id}

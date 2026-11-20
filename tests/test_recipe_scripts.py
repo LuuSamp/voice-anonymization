@@ -14,6 +14,7 @@ if str(_SCRIPTS) not in sys.path:
 
 from _common import concat_csvs  # noqa: E402
 from check_datasets import format_missing_message, missing_datasets  # noqa: E402
+from prepare import SNR_TRAIN_MIXES, SOURCE_COUNT_TRAIN_MIXES  # noqa: E402
 from prepare import parse_args as parse_prepare_args  # noqa: E402
 from prepare import resolve_experiments, resolve_mix_caps  # noqa: E402
 from train import parse_args as parse_train_args  # noqa: E402
@@ -94,6 +95,11 @@ def test_resolve_mix_caps_unset_is_full_train_and_20_eval() -> None:
 
 def test_resolve_mix_caps_smoke_caps_train_and_eval() -> None:
     assert resolve_mix_caps(16) == (16, 16)
+
+
+def test_default_train_mix_caps() -> None:
+    assert SNR_TRAIN_MIXES == 1500
+    assert SOURCE_COUNT_TRAIN_MIXES == 700
 
 
 def test_prepare_experiment_snr_is_opt_in() -> None:

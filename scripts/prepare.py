@@ -18,6 +18,7 @@ ensure_repo_on_path()
 
 SNR_EVAL_TIERS = ("low", "medium", "high")
 SOURCE_COUNT_TIERS = ("sparse", "moderate", "dense")
+SNR_TRAIN_MIXES = 1500
 SOURCE_COUNT_TRAIN_MIXES = 700
 DEFAULT_EVAL_MIXES = 20
 
@@ -55,7 +56,7 @@ def parse_args(argv: list[str] | None = None) -> argparse.Namespace:
         "--max-mixes",
         type=int,
         default=None,
-        help="Cap train and eval mixes (default: full train, 20 per eval tier)",
+        help="Cap train and eval mixes (default: 1500 SNR train / 700 SC train / 20 eval)",
     )
     p.add_argument(
         "--skip-existing",
@@ -115,6 +116,7 @@ def prepare_snr(*, split: str, train_max: int | None, eval_max: int | None, skip
     train_manifest = train_mixes / "manifest_train.csv"
     train_pairs = REPO_ROOT / "data" / "processed" / "unet" / "train_pairs.csv"
     train_stems = REPO_ROOT / "data" / "processed" / "unet" / "voice_stems"
+    snr_train_max = SNR_TRAIN_MIXES if train_max is None else train_max
 
     if _want_split(split, "train"):
         _run_step(
@@ -137,15 +139,15 @@ def prepare_snr(*, split: str, train_max: int | None, eval_max: int | None, skip
                     "--preset",
                     "train",
                     "--snr-min",
-                    "20",
+                    "-19.1",
                     "--snr-max",
-                    "30",
+                    "7.4",
                     "--soundbank",
                     str(train_bank),
                     "--out-dir",
                     str(train_mixes),
                 ],
-                train_max,
+                snr_train_max,
             ),
             skip=skip_existing,
             exists=train_manifest.is_file(),
@@ -261,8 +263,10 @@ def prepare_source_count(*, split: str, train_max: int | None, eval_max: int | N
                 [
                     "--source-count-tier",
                     tier,
-                    "--snr-tier",
-                    "medium",
+                    "--snr-min",
+                    "0",
+                    "--snr-max",
+                    "0",
                     "--max-mixes",
                     str(sc_train_max),
                     "--soundbank",
@@ -321,8 +325,10 @@ def prepare_source_count(*, split: str, train_max: int | None, eval_max: int | N
                     [
                         "--source-count-tier",
                         tier,
-                        "--snr-tier",
-                        "medium",
+                        "--snr-min",
+                        "0",
+                        "--snr-max",
+                        "0",
                         "--soundbank",
                         str(eval_bank),
                         "--out-dir",

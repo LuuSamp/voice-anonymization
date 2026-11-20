@@ -1,3 +1,4 @@
+TODO.md
 pdf-material/
 datasets/
 checkpoints/
@@ -238,5 +239,6 @@ marimo/_static/
 marimo/_lsp/
 __marimo__/
 
-# Superdesign temp HTML templates
-.superdesign/tmp/
+# AI / agent local artifacts (never commit)
+.superdesign/
+docs/superpowers/

@@ -78,11 +78,49 @@ def _resolve_under(repo_root: Path, path: Path) -> Path:
     return (repo_root / path).resolve()
 
 
-CLIP_RE = re.compile(r"^(sparse|moderate|dense)_(\d+)$")
+CLIP_RE = re.compile(r"^(sparse|moderate|dense|low|medium|high)_(\d+)$")
+SNR_TIERS = frozenset({"low", "medium", "high"})
+SOURCE_COUNT_TIERS = frozenset({"sparse", "moderate", "dense"})
+ALL_TIERS = SNR_TIERS | SOURCE_COUNT_TIERS
 DEFAULT_PAIRS = Path("data/processed/unet/eval_pairs_sources_all.csv")
+DEFAULT_SNR_PAIRS = Path("data/processed/unet/eval_pairs_all.csv")
 DEFAULT_CATALOG = Path("UI/public/catalog.json")
 DEFAULT_OUT = Path("UI/public/difficulty.json")
 DEFAULT_SAMPLES = Path("data/processed/ui_samples")
+
+
+def _infer_experiment(tier: str, explicit: str | None = None) -> str:
+    if explicit in ("source_count", "snr"):
+        return explicit
+    if tier in SNR_TIERS:
+        return "snr"
+    return "source_count"
+
+
+def _infer_tier_from_path(mix_path: Path, pairs_csv: Path | None = None) -> str | None:
+    """Infer clip tier from mix path dirs or the pairs CSV filename."""
+    parts_lower = [part.lower() for part in mix_path.parts]
+    for tier in sorted(SNR_TIERS):
+        if f"mixes_eval_{tier}" in parts_lower:
+            return tier
+    for tier in sorted(SOURCE_COUNT_TIERS):
+        if (
+            f"mixes_sources_{tier}" in parts_lower
+            or f"mixes_sources_train_{tier}" in parts_lower
+        ):
+            return tier
+
+    if pairs_csv is not None:
+        stem = pairs_csv.stem.lower()
+        for tier in sorted(ALL_TIERS):
+            if stem in {
+                f"eval_pairs_{tier}",
+                f"eval_pairs_sources_{tier}",
+                f"manifest_eval_{tier}",
+                f"manifest_sources_{tier}",
+            } or stem.endswith(f"_{tier}"):
+                return tier
+    return None
 
 
 def _write_csv(path: Path, rows: list[dict]) -> None:
@@ -96,22 +134,42 @@ def _write_csv(path: Path, rows: list[dict]) -> None:
         writer.writerows(rows)
 
 
-def _load_pairs_index(path: Path) -> dict[str, dict[str, str]]:
-    """Map clip id ``tier_XXXXXX`` → pair row."""
+def _load_pairs_index(paths: Path | list[Path]) -> dict[str, dict[str, str]]:
+    """Map clip id ``tier_XXXXXX`` → pair row (source-count and/or SNR).
+
+    Tier comes from ``source_count_tier`` / ``snr_tier`` when present; otherwise
+    from the mix path (``mixes_eval_{tier}`` / ``mixes_sources_{tier}``) or the
+    pairs CSV filename. SNR eval pair CSVs often omit ``snr_tier``.
+    """
+    if isinstance(paths, Path):
+        path_list = [paths]
+    else:
+        path_list = list(paths)
+
     index: dict[str, dict[str, str]] = {}
-    with path.open(newline="", encoding="utf-8") as f:
-        for row in csv.DictReader(f):
-            tier = (row.get("source_count_tier") or "").strip().lower()
-            mix_path = Path(row.get("mix_wav") or "")
-            stem = mix_path.stem
-            suffix = stem.removeprefix("mix_") if stem.startswith("mix_") else stem
-            if not tier or not suffix:
-                continue
-            clip_id = f"{tier}_{suffix}"
-            # Prefer zero-padded numeric form when possible.
-            if suffix.isdigit():
-                clip_id = f"{tier}_{int(suffix):06d}"
-            index[clip_id] = row
+    for path in path_list:
+        if not path.is_file():
+            print(f"Warning: pairs file not found, skipping {path}")
+            continue
+        with path.open(newline="", encoding="utf-8") as f:
+            for row in csv.DictReader(f):
+                mix_path = Path(row.get("mix_wav") or "")
+                tier = (
+                    (row.get("source_count_tier") or "").strip().lower()
+                    or (row.get("snr_tier") or "").strip().lower()
+                    or (_infer_tier_from_path(mix_path, path) or "")
+                )
+                if tier and tier not in ALL_TIERS:
+                    tier = ""
+                stem = mix_path.stem
+                suffix = stem.removeprefix("mix_") if stem.startswith("mix_") else stem
+                if not tier or not suffix:
+                    continue
+                clip_id = f"{tier}_{suffix}"
+                # Prefer zero-padded numeric form when possible.
+                if suffix.isdigit():
+                    clip_id = f"{tier}_{int(suffix):06d}"
+                index[clip_id] = row
     return index
 
 
@@ -269,6 +327,7 @@ def reproject_difficulty(
             {
                 "id": s["id"],
                 "model": s["model"],
+                "experiment": s.get("experiment"),
                 "tier": s["tier"],
                 "n_interferers": s.get("n_interferers"),
                 "snr_tier": s.get("snr_tier"),
@@ -285,7 +344,7 @@ def reproject_difficulty(
 def export_difficulty(
     *,
     catalog_path: Path,
-    pairs_path: Path,
+    pairs_path: Path | list[Path],
     samples_dir: Path,
     out_json: Path,
     out_csv: Path | None,
@@ -297,7 +356,10 @@ def export_difficulty(
 ) -> dict:
     repo_root = REPO_ROOT
     catalog_path = _resolve_under(repo_root, catalog_path)
-    pairs_path = _resolve_under(repo_root, pairs_path)
+    if isinstance(pairs_path, Path):
+        pairs_paths = [_resolve_under(repo_root, pairs_path)]
+    else:
+        pairs_paths = [_resolve_under(repo_root, p) for p in pairs_path]
     samples_dir = _resolve_under(repo_root, samples_dir)
     out_json = _resolve_under(repo_root, out_json)
     if out_csv is not None:
@@ -305,12 +367,18 @@ def export_difficulty(
 
     if not catalog_path.is_file():
         raise SystemExit(f"Catalog not found: {catalog_path}")
-    if not pairs_path.is_file():
-        raise SystemExit(f"Eval pairs not found: {pairs_path}")
+    if not any(p.is_file() for p in pairs_paths):
+        raise SystemExit(
+            "Eval pairs not found: " + ", ".join(str(p) for p in pairs_paths)
+        )
 
     catalog = json.loads(catalog_path.read_text(encoding="utf-8"))
     items = catalog.get("items") or []
-    pairs = _load_pairs_index(pairs_path)
+    pairs = _load_pairs_index(pairs_paths)
+    if not pairs:
+        raise SystemExit(
+            "No eval pair rows loaded from: " + ", ".join(str(p) for p in pairs_paths)
+        )
 
     embedder = None if no_embedding else get_residual_embedder(embedder_id)
     default_registry(cutoff_hz=cutoff_hz)
@@ -355,10 +423,16 @@ def export_difficulty(
             skipped += 1
             continue
 
+        tier = item.get("tier") or match.group(1)
+        experiment = _infer_experiment(
+            str(tier),
+            (item.get("experiment") or None),
+        )
         meta = {
             "id": clip_id,
             "model": model,
-            "tier": item.get("tier") or match.group(1),
+            "experiment": experiment,
+            "tier": tier,
             "n_interferers": item.get("n_interferers"),
             "snr_tier": item.get("snr_tier") or pair.get("snr_tier"),
         }
@@ -374,6 +448,7 @@ def export_difficulty(
         sample = {
             "id": clip_id,
             "model": model,
+            "experiment": experiment,
             "tier": meta["tier"],
             "n_interferers": int(meta["n_interferers"] or 0)
             if str(meta["n_interferers"] or "").isdigit()
@@ -402,6 +477,7 @@ def export_difficulty(
             {
                 "id": sample["id"],
                 "model": sample["model"],
+                "experiment": sample.get("experiment"),
                 "tier": sample["tier"],
                 "n_interferers": sample["n_interferers"],
                 "snr_tier": sample["snr_tier"],
@@ -432,7 +508,17 @@ def export_difficulty(
 def parse_args(argv: list[str] | None = None) -> argparse.Namespace:
     p = argparse.ArgumentParser(description=__doc__)
     p.add_argument("--catalog", type=Path, default=DEFAULT_CATALOG)
-    p.add_argument("--pairs", type=Path, default=DEFAULT_PAIRS)
+    p.add_argument(
+        "--pairs",
+        type=Path,
+        action="append",
+        dest="pairs",
+        default=None,
+        help=(
+            "Eval pairs CSV (repeatable). Defaults to eval_pairs_sources_all.csv "
+            "and eval_pairs_all.csv."
+        ),
+    )
     p.add_argument("--samples-dir", type=Path, default=DEFAULT_SAMPLES)
     p.add_argument("--out-json", type=Path, default=DEFAULT_OUT)
     p.add_argument(
@@ -487,9 +573,10 @@ def main(argv: list[str] | None = None) -> int:
         )
         return 0
 
+    pairs = args.pairs if args.pairs else [DEFAULT_PAIRS, DEFAULT_SNR_PAIRS]
     export_difficulty(
         catalog_path=args.catalog,
-        pairs_path=args.pairs,
+        pairs_path=pairs,
         samples_dir=args.samples_dir,
         out_json=args.out_json,
         out_csv=out_csv,

@@ -1,4 +1,9 @@
+export type Experiment = "source_count" | "snr";
+
 export type SourceCountTier = "sparse" | "moderate" | "dense" | string;
+
+/** Tier string covering source-count and SNR axes. */
+export type MixTier = SourceCountTier | "low" | "medium" | "high" | string;
 
 export type LabeledSource = {
   file: string;
@@ -21,7 +26,8 @@ export type CatalogModel = {
 export type CatalogItem = {
   id: string;
   model?: string;
-  tier: SourceCountTier;
+  experiment?: Experiment;
+  tier: MixTier;
   n_interferers: number;
   snr_tier: string;
   original: string;

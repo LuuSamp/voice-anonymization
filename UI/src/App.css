@@ -9,6 +9,9 @@
   --sparse: #67a9cf;
   --moderate: #f7f7f7;
   --dense: #ef8a62;
+  --snr-low: #c44e52;
+  --snr-medium: #e8b86d;
+  --snr-high: #5aa469;
   font-family: "IBM Plex Sans", "Segoe UI", sans-serif;
 }
 
@@ -202,6 +205,21 @@ body {
 .badge-dense {
   color: var(--dense);
   border-color: var(--dense);
+}
+
+.badge-low {
+  color: var(--snr-low);
+  border-color: var(--snr-low);
+}
+
+.badge-medium {
+  color: var(--snr-medium);
+  border-color: var(--snr-medium);
+}
+
+.badge-high {
+  color: var(--snr-high);
+  border-color: var(--snr-high);
 }
 
 .spec-grid {
@@ -628,6 +646,29 @@ audio {
   display: flex;
   flex-wrap: wrap;
   gap: 0.5rem;
+}
+
+.lasso-means {
+  display: flex;
+  flex-direction: column;
+  gap: 0.45rem;
+}
+
+.lasso-means-row {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: stretch;
+  gap: 0.5rem;
+}
+
+.lasso-means-label {
+  display: flex;
+  align-items: center;
+  flex: 0 0 5.25rem;
+  font-size: 0.72rem;
+  letter-spacing: 0.06em;
+  text-transform: uppercase;
+  color: var(--muted);
 }
 
 .metric-chip {

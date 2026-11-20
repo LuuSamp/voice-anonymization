@@ -13,7 +13,12 @@ const TIER_LABEL: Record<string, string> = {
   sparse: "Sparse",
   moderate: "Moderate",
   dense: "Dense",
+  low: "Low",
+  medium: "Medium",
+  high: "High",
 };
+
+const SNR_TIERS = new Set(["low", "medium", "high"]);
 
 function resolveStems(item: CatalogItem): Partial<Record<StemKey, StemPaths>> {
   if (item.stems && Object.keys(item.stems).length) {
@@ -28,8 +33,15 @@ function resolveStems(item: CatalogItem): Partial<Record<StemKey, StemPaths>> {
 export default function MixCard({ item }: { item: CatalogItem }) {
   const { playingId } = useSharedPlayer();
   const stems = resolveStems(item);
-  const tierName = TIER_LABEL[item.tier] ?? item.tier;
-  const interfererWord = item.n_interferers === 1 ? "interferer" : "interferers";
+  const isSnr =
+    item.experiment === "snr" ||
+    (!item.experiment && SNR_TIERS.has(item.tier)) ||
+    (!item.experiment && SNR_TIERS.has(item.snr_tier));
+  const tierKey = isSnr ? item.snr_tier || item.tier : item.tier;
+  const tierName = TIER_LABEL[tierKey] ?? tierKey;
+  const badgeText = isSnr
+    ? tierName
+    : `${tierName} · ${item.n_interferers} ${item.n_interferers === 1 ? "interferer" : "interferers"}`;
   const playingStem = playingId?.startsWith(`${item.id}:`)
     ? playingId.slice(item.id.length + 1)
     : null;
@@ -45,9 +57,7 @@ export default function MixCard({ item }: { item: CatalogItem }) {
     <article className={playingStem ? "card mix-tile playing" : "card mix-tile"}>
       <header className="card-header">
         <h2>{item.id}</h2>
-        <span className={`badge badge-${item.tier}`}>
-          {tierName} · {item.n_interferers} {interfererWord}
-        </span>
+        <span className={`badge badge-${tierKey}`}>{badgeText}</span>
       </header>
 
       <div className="spec-grid">

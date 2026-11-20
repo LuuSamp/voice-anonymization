@@ -1,10 +1,13 @@
 import { useEffect, useMemo, useState } from "react";
 import CatalogFilterBar from "../components/filters/CatalogFilterBar";
 import {
+  defaultExperiment,
+  EXPERIMENT_FILTERS,
   friendlyModelLabel,
+  inferExperimentFromTier,
   type TierFilterId,
 } from "../filters/catalogFilters";
-import type { CatalogModel } from "../types";
+import type { CatalogModel, Experiment } from "../types";
 import {
   errorProjectionKeys,
   hasErrorMap,
@@ -26,9 +29,17 @@ import type {
 const CANVAS_W = 2400;
 const CANVAS_H = 1600;
 
+function sampleExperiment(sample: DifficultySample): Experiment {
+  if (sample.experiment === "source_count" || sample.experiment === "snr") {
+    return sample.experiment;
+  }
+  return inferExperimentFromTier(sample.tier);
+}
+
 export default function DifficultyFullscreenPage() {
   const [difficulty, setDifficulty] = useState<DifficultyCatalog | null>(null);
   const [loadError, setLoadError] = useState(false);
+  const [experiment, setExperiment] = useState<Experiment>("source_count");
   const [modelFilter, setModelFilter] = useState<string | null>(null);
   const [tierFilter, setTierFilter] = useState<TierFilterId>("all");
   const [viewMode, setViewMode] = useState<DifficultyViewMode>("error");
@@ -60,6 +71,7 @@ export default function DifficultyFullscreenPage() {
         setMetricsY(my);
         const models = [...new Set((data.samples ?? []).map((s) => s.model))].sort();
         setModelFilter(models[0] ?? null);
+        setExperiment(defaultExperiment((data.samples ?? []).map(sampleExperiment)));
       })
       .catch(() => setLoadError(true));
 
@@ -91,6 +103,17 @@ export default function DifficultyFullscreenPage() {
     [modelIds],
   );
 
+  const availableExperiments = useMemo(() => {
+    if (!difficulty) return EXPERIMENT_FILTERS.map((opt) => opt.id);
+    const present = new Set(difficulty.samples.map(sampleExperiment));
+    const ordered = EXPERIMENT_FILTERS.map((opt) => opt.id).filter((id) => present.has(id));
+    return ordered.length ? ordered : EXPERIMENT_FILTERS.map((opt) => opt.id);
+  }, [difficulty]);
+
+  useEffect(() => {
+    setTierFilter("all");
+  }, [experiment]);
+
   const axisKeys = useMemo(
     () => numericAxisKeys(difficulty?.axes ?? {}),
     [difficulty],
@@ -117,17 +140,20 @@ export default function DifficultyFullscreenPage() {
 
   const filtered = useMemo(() => {
     let samples = difficulty?.samples ?? [];
+    samples = samples.filter((s) => sampleExperiment(s) === experiment);
     if (modelFilter) samples = samples.filter((s) => s.model === modelFilter);
     if (tierFilter !== "all") samples = samples.filter((s) => s.tier === tierFilter);
     return samples;
-  }, [difficulty, modelFilter, tierFilter]);
+  }, [difficulty, experiment, modelFilter, tierFilter]);
 
   const filteredClusters = useMemo(() => {
     let clusters = difficulty?.clusters ?? [];
+    const allowedTiers = new Set(filtered.map((s) => s.tier));
     if (modelFilter) clusters = clusters.filter((c) => c.model === modelFilter);
+    clusters = clusters.filter((c) => allowedTiers.has(c.id));
     if (tierFilter !== "all") clusters = clusters.filter((c) => c.id === tierFilter);
     return clusters;
-  }, [difficulty, modelFilter, tierFilter]);
+  }, [difficulty, filtered, modelFilter, tierFilter]);
 
   if (loadError || (difficulty !== null && difficulty.samples.length === 0)) {
     return (
@@ -149,9 +175,13 @@ export default function DifficultyFullscreenPage() {
   }
 
   const statusExtra = [
+    experiment === "snr" ? "SNR" : "source count",
     `${CANVAS_W}×${CANVAS_H}`,
     viewMode === "error" && errorReady ? activeProjection : "",
   ].filter(Boolean);
+
+  const experimentIdsForBar =
+    availableExperiments.length > 1 ? availableExperiments : undefined;
 
   return (
     <div className="difficulty-fs">
@@ -166,6 +196,9 @@ export default function DifficultyFullscreenPage() {
             onModelFilter={setModelFilter}
             tierFilter={tierFilter}
             onTierFilter={setTierFilter}
+            experiment={experiment}
+            onExperiment={setExperiment}
+            availableExperiments={experimentIdsForBar}
             statusCount={filtered.length}
             statusNounSingular="point"
             statusNounPlural="points"

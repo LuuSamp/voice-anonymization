@@ -8,12 +8,18 @@ const TIER_COLOR: Record<string, string> = {
   sparse: "#67a9cf",
   moderate: "#f7f7f7",
   dense: "#ef8a62",
+  low: "#c44e52",
+  medium: "#e8b86d",
+  high: "#5aa469",
 };
 
 const TIER_LEGEND: { id: string; label: string }[] = [
   { id: "sparse", label: "Sparse" },
   { id: "moderate", label: "Moderate" },
   { id: "dense", label: "Dense" },
+  { id: "low", label: "Low" },
+  { id: "medium", label: "Medium" },
+  { id: "high", label: "High" },
 ];
 
 /** Sequential: low SDR / hard → high SDR / easy (blue–orange; deuteranopia-safe). */

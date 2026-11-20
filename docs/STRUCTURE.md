@@ -73,11 +73,11 @@ python scripts/data_preparation/build_soundbank.py \
   --config configs/cohen_hadria_source_count_soundbank.json
 ```
 
-SNR mixes. Presets (`train`, `eval`, `overlay`) set event layout; SNR is `--snr-min`/`--snr-max` or `--snr-tier low|medium|high` (0–6, 6–15, 15–30 dB). Recipe train SNR is 20–30 dB.
+SNR mixes. Presets (`train`, `eval`, `overlay`) set event layout; SNR is `--snr-min`/`--snr-max` or `--snr-tier low|medium|high` (−19.1…−3.5, −3.5…0, 0…7.4 dB). Recipe train SNR is −19.1…7.4 dB, capped at 1500 mixes.
 
 ```bash
 python scripts/data_preparation/generate_soundscapes.py \
-  --preset train --snr-min 20 --snr-max 30 \
+  --preset train --snr-min -19.1 --snr-max 7.4 --max-mixes 1500 \
   --soundbank datasets/soundbanks/cohen_hadria \
   --out-dir data/synthetic/mixes_train
 
@@ -87,11 +87,11 @@ python scripts/data_preparation/build_unet_pairs.py \
   --stems-dir data/processed/unet/voice_stems
 ```
 
-Source-count mixes keep one speech target and vary N non-speech interferers at a fixed SNR (default medium). Tiers: sparse=1, moderate=3, dense=6. Use a per-tier `--stems-dir`. Recipe defaults: 700 mixes per train tier, 20 per eval tier.
+Source-count mixes keep one speech target and vary N non-speech interferers at a fixed SNR (default 0 dB). Tiers: sparse=1, moderate=3, dense=6. Use a per-tier `--stems-dir`. Recipe defaults: 700 mixes per train tier, 20 per eval tier.
 
 ```bash
 python scripts/data_preparation/generate_source_count_soundscapes.py \
-  --source-count-tier sparse --snr-tier medium --max-mixes 700 \
+  --source-count-tier sparse --snr-min 0 --snr-max 0 --max-mixes 700 \
   --soundbank datasets/soundbanks/cohen_hadria_source_count_train \
   --out-dir data/synthetic/mixes_sources_train_sparse
 ```
