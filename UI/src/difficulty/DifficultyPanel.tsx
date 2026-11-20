@@ -1,17 +1,19 @@
 import { useEffect, useMemo, useState } from "react";
 import MixCard from "../components/MixCard";
+import CatalogFilterBar from "../components/filters/CatalogFilterBar";
 import { SharedPlayerProvider } from "../hooks/useSharedPlayer";
-import type { CatalogItem, CatalogModel, SourceCountTier } from "../types";
+import type { TierFilterId } from "../filters/catalogFilters";
+import type { CatalogItem, CatalogModel } from "../types";
 import {
   axisLabel,
   errorProjectionKeys,
-  errorProjectionLabel,
   hasErrorMap,
   hasUmapMap,
   metricAxisKeys,
   numericAxisKeys,
   resolveDefaults,
 } from "./axes";
+import DifficultyViewControls from "./DifficultyViewControls";
 import ScatterPlot from "./ScatterPlot";
 import type {
   DifficultyCatalog,
@@ -20,13 +22,6 @@ import type {
   ErrorProjection,
 } from "./types";
 
-const TIER_FILTERS: { id: "all" | "sparse" | "moderate" | "dense"; label: string }[] = [
-  { id: "all", label: "All" },
-  { id: "sparse", label: "Sparse (1)" },
-  { id: "moderate", label: "Moderate (3)" },
-  { id: "dense", label: "Dense (6)" },
-];
-
 const EXPORT_COMMAND = `python scripts/evaluation/export_difficulty_catalog.py`;
 
 type Props = {
@@ -34,6 +29,7 @@ type Props = {
   models: CatalogModel[];
   modelFilter: string | null;
   onModelFilter: (id: string) => void;
+  blurMode?: string | null;
 };
 
 function liveMeans(samples: DifficultySample[], keys: string[]): Record<string, number> {
@@ -68,10 +64,11 @@ export default function DifficultyPanel({
   models,
   modelFilter,
   onModelFilter,
+  blurMode = null,
 }: Props) {
   const [difficulty, setDifficulty] = useState<DifficultyCatalog | null>(null);
   const [loadError, setLoadError] = useState(false);
-  const [tierFilter, setTierFilter] = useState<"all" | SourceCountTier>("all");
+  const [tierFilter, setTierFilter] = useState<TierFilterId>("all");
   const [viewMode, setViewMode] = useState<DifficultyViewMode>("error");
   const [errorProjection, setErrorProjection] = useState<ErrorProjection>("pca");
   const [metricsX, setMetricsX] = useState("voice_sdr");
@@ -201,142 +198,47 @@ export default function DifficultyPanel({
     );
   }
 
+  const statusExtra = [
+    selectedSamples.length > 0 ? `${selectedSamples.length} selected` : "",
+    viewMode === "error" && errorReady
+      ? `error map (${activeProjection})`
+      : "metrics",
+    difficulty?.cutoff_hz ? `cutoff ${difficulty.cutoff_hz} Hz` : "",
+  ].filter(Boolean);
+
   return (
     <div className="difficulty-panel">
       <div className="difficulty-toolbar">
-        {models.length > 0 ? (
-          <div className="filters" role="tablist" aria-label="Separator model">
-            {models.map((model) => (
-              <button
-                key={model.id}
-                type="button"
-                role="tab"
-                aria-selected={modelFilter === model.id}
-                className={modelFilter === model.id ? "filter active" : "filter"}
-                onClick={() => onModelFilter(model.id)}
-                title={model.train_set ? `train_set: ${model.train_set}` : model.id}
-              >
-                {model.label}
-              </button>
-            ))}
-          </div>
-        ) : null}
-        <div className="filters" role="tablist" aria-label="Source-count tier">
-          {TIER_FILTERS.map((option) => (
-            <button
-              key={option.id}
-              type="button"
-              role="tab"
-              aria-selected={tierFilter === option.id}
-              className={tierFilter === option.id ? "filter active" : "filter"}
-              onClick={() => setTierFilter(option.id)}
-            >
-              {option.label}
-            </button>
-          ))}
-        </div>
-        {errorReady ? (
-          <div className="filters" role="tablist" aria-label="Difficulty view">
-            <button
-              type="button"
-              role="tab"
-              aria-selected={viewMode === "error"}
-              className={viewMode === "error" ? "filter active" : "filter"}
-              onClick={() => setViewMode("error")}
-            >
-              Error map
-            </button>
-            <button
-              type="button"
-              role="tab"
-              aria-selected={viewMode === "metrics"}
-              className={viewMode === "metrics" ? "filter active" : "filter"}
-              onClick={() => setViewMode("metrics")}
-            >
-              Metrics
-            </button>
-          </div>
-        ) : null}
-        {viewMode === "error" && errorReady ? (
-          <div className="filters" role="tablist" aria-label="Error projection">
-            <button
-              type="button"
-              role="tab"
-              aria-selected={activeProjection === "pca"}
-              className={activeProjection === "pca" ? "filter active" : "filter"}
-              onClick={() => setErrorProjection("pca")}
-            >
-              PCA
-            </button>
-            {umap8Ready ? (
-              <button
-                type="button"
-                role="tab"
-                aria-selected={activeProjection === "umap8"}
-                className={activeProjection === "umap8" ? "filter active" : "filter"}
-                onClick={() => setErrorProjection("umap8")}
-              >
-                UMAP-8
-              </button>
-            ) : null}
-            {umap15Ready ? (
-              <button
-                type="button"
-                role="tab"
-                aria-selected={activeProjection === "umap15"}
-                className={activeProjection === "umap15" ? "filter active" : "filter"}
-                onClick={() => setErrorProjection("umap15")}
-              >
-                UMAP-15
-              </button>
-            ) : null}
-          </div>
-        ) : null}
-        {viewMode === "metrics" || !errorReady ? (
-          <div className="axis-selects">
-            <label className="axis-field">
-              X axis
-              <select value={metricsX} onChange={(e) => setMetricsX(e.target.value)}>
-                {(metricsKeys.length ? metricsKeys : axisKeys).map((key) => (
-                  <option key={key} value={key}>
-                    {axisLabel(difficulty!.axes, key)}
-                  </option>
-                ))}
-              </select>
-            </label>
-            <label className="axis-field">
-              Y axis
-              <select value={metricsY} onChange={(e) => setMetricsY(e.target.value)}>
-                {(metricsKeys.length ? metricsKeys : axisKeys).map((key) => (
-                  <option key={key} value={key}>
-                    {axisLabel(difficulty!.axes, key)}
-                  </option>
-                ))}
-              </select>
-            </label>
-          </div>
-        ) : (
-          <p className="axis-locked muted">
-            Axes locked to {errorProjectionLabel(activeProjection)} · color = tier
-          </p>
-        )}
-        <p className="difficulty-fullscreen-link">
-          <a href="/difficulty">Open fullscreen map →</a>
-        </p>
+        <CatalogFilterBar
+          models={models}
+          modelFilter={modelFilter}
+          onModelFilter={onModelFilter}
+          tierFilter={tierFilter}
+          onTierFilter={setTierFilter}
+          statusCount={filtered.length}
+          statusNounSingular="point"
+          statusNounPlural="points"
+          blurMode={blurMode}
+          statusExtra={statusExtra}
+        />
+        <DifficultyViewControls
+          errorReady={errorReady}
+          umap8Ready={umap8Ready}
+          umap15Ready={umap15Ready}
+          viewMode={viewMode}
+          onViewMode={setViewMode}
+          activeProjection={activeProjection}
+          onErrorProjection={setErrorProjection}
+          metricsX={metricsX}
+          metricsY={metricsY}
+          onMetricsX={setMetricsX}
+          onMetricsY={setMetricsY}
+          metricsKeys={metricsKeys}
+          axisKeys={axisKeys}
+          axes={difficulty!.axes}
+          showFullscreenLink
+        />
       </div>
-
-      <p className="count">
-        {filtered.length} point{filtered.length === 1 ? "" : "s"}
-        {selectedSamples.length > 0
-          ? ` · ${selectedSamples.length} selected`
-          : ""}
-        {modelFilter ? ` · ${modelFilter}` : ""}
-        {tierFilter !== "all" ? ` · ${tierFilter}` : ""}
-        {viewMode === "error" && errorReady
-          ? ` · error map (${activeProjection})`
-          : " · metrics"}
-        {difficulty?.cutoff_hz ? ` · cutoff ${difficulty.cutoff_hz} Hz` : ""}
-      </p>
 
       <SharedPlayerProvider>
         <div className="difficulty-layout">

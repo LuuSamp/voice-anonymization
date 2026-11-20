@@ -1,8 +1,15 @@
 import { useEffect, useRef, useState } from "react";
+import { BLUR_MODE_LABELS } from "../filters/catalogFilters";
 import { SharedPlayerProvider, useSharedPlayer } from "../hooks/useSharedPlayer";
 import SpecTile from "./SpecTile";
 
 type BlurMode = "cascade" | "low_pass" | "mfcc";
+
+const BLUR_MODE_OPTIONS: { value: BlurMode; label: string }[] = [
+  { value: "cascade", label: BLUR_MODE_LABELS.cascade },
+  { value: "low_pass", label: BLUR_MODE_LABELS.low_pass },
+  { value: "mfcc", label: BLUR_MODE_LABELS.mfcc },
+];
 type Endpoint = "separate" | "blur" | "run_pipeline";
 
 type ApiModel = {
@@ -251,9 +258,11 @@ export default function ImportPanel() {
         <label className="import-field">
           Blur mode
           <select value={blurMode} onChange={(event) => setBlurMode(event.target.value as BlurMode)}>
-            <option value="cascade">cascade</option>
-            <option value="low_pass">low_pass</option>
-            <option value="mfcc">mfcc</option>
+            {BLUR_MODE_OPTIONS.map((opt) => (
+              <option key={opt.value} value={opt.value}>
+                {opt.label}
+              </option>
+            ))}
           </select>
         </label>
       </div>

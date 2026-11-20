@@ -2,22 +2,17 @@ import { useEffect, useMemo, useState } from "react";
 import MixCard from "./components/MixCard";
 import VoiceCard from "./components/VoiceCard";
 import ImportPanel from "./components/ImportPanel";
+import CatalogFilterBar from "./components/filters/CatalogFilterBar";
 import DifficultyPanel from "./difficulty/DifficultyPanel";
 import { SharedPlayerProvider } from "./hooks/useSharedPlayer";
-import type { Catalog, CatalogItem, CatalogModel, SourceCountTier } from "./types";
+import type { TierFilterId } from "./filters/catalogFilters";
+import type { Catalog, CatalogItem, CatalogModel } from "./types";
 
 const PAGE_TABS = [
   { id: "mixes" as const, label: "Mixes" },
   { id: "difficulty" as const, label: "Difficulty" },
   { id: "voices" as const, label: "Voices" },
   { id: "import" as const, label: "Import" },
-];
-
-const TIER_FILTERS: { id: "all" | "sparse" | "moderate" | "dense"; label: string }[] = [
-  { id: "all", label: "All" },
-  { id: "sparse", label: "Sparse (1)" },
-  { id: "moderate", label: "Moderate (3)" },
-  { id: "dense", label: "Dense (6)" },
 ];
 
 const GENERATE_COMMAND = `python scripts/pipeline/generate_ui_samples.py`;
@@ -59,7 +54,7 @@ export default function App() {
   const [catalog, setCatalog] = useState<Catalog | null>(null);
   const [loadError, setLoadError] = useState(false);
   const [page, setPage] = useState<"mixes" | "difficulty" | "voices" | "import">("mixes");
-  const [filter, setFilter] = useState<"all" | SourceCountTier>("all");
+  const [filter, setFilter] = useState<TierFilterId>("all");
   const [modelFilter, setModelFilter] = useState<string | null>(null);
 
   useEffect(() => {
@@ -117,12 +112,6 @@ export default function App() {
                 ? "Clean speech (no background) vs the same utterance after blur only."
                 : "Upload your own clip and run separate, blur, or the full pipeline."}
         </p>
-        {catalog?.blur_mode ? (
-          <p className="meta">
-            Blur mode: <strong>{catalog.blur_mode}</strong>
-            {catalog.generated_at ? ` · ${new Date(catalog.generated_at).toLocaleString()}` : null}
-          </p>
-        ) : null}
       </header>
 
       <div className="tabs" role="tablist" aria-label="Sample type">
@@ -148,62 +137,36 @@ export default function App() {
           models={models}
           modelFilter={modelFilter}
           onModelFilter={setModelFilter}
+          blurMode={catalog?.blur_mode ?? null}
         />
       ) : page === "mixes" ? (
         <>
-          {models.length > 0 ? (
-            <div className="filters" role="tablist" aria-label="Separator model">
-              {models.map((model) => (
-                <button
-                  key={model.id}
-                  type="button"
-                  role="tab"
-                  aria-selected={modelFilter === model.id}
-                  className={modelFilter === model.id ? "filter active" : "filter"}
-                  onClick={() => setModelFilter(model.id)}
-                  title={model.train_set ? `train_set: ${model.train_set}` : model.id}
-                >
-                  {model.label}
-                </button>
-              ))}
-            </div>
-          ) : null}
-          <div className="filters" role="tablist" aria-label="Source-count tier">
-            {TIER_FILTERS.map((option) => (
-              <button
-                key={option.id}
-                type="button"
-                role="tab"
-                aria-selected={filter === option.id}
-                className={filter === option.id ? "filter active" : "filter"}
-                onClick={() => setFilter(option.id)}
-              >
-                {option.label}
-              </button>
-            ))}
-          </div>
           {loading ? (
             <p className="count">Loading catalog…</p>
-          ) : mixesEmpty ? (
+          ) : (
+            <CatalogFilterBar
+              models={models}
+              modelFilter={modelFilter}
+              onModelFilter={setModelFilter}
+              tierFilter={filter}
+              onTierFilter={setFilter}
+              statusCount={visibleMixes.length}
+              blurMode={catalog?.blur_mode ?? null}
+            />
+          )}
+          {loading ? null : mixesEmpty ? (
             <EmptyState
               title="No mix samples yet"
               body="Generate source-count mixes if needed, then run the exporter so this page can load spectrograms and stems."
             />
           ) : (
-            <>
-              <p className="count">
-                {visibleMixes.length} mix{visibleMixes.length === 1 ? "" : "es"}
-                {modelFilter ? ` · ${modelFilter}` : ""}
-                {filter !== "all" ? ` · ${filter}` : ""}
-              </p>
-              <SharedPlayerProvider>
-                <div className="mix-grid">
-                  {visibleMixes.map((item) => (
-                    <MixCard key={`${item.model ?? "default"}:${item.id}`} item={item} />
-                  ))}
-                </div>
-              </SharedPlayerProvider>
-            </>
+            <SharedPlayerProvider>
+              <div className="mix-grid">
+                {visibleMixes.map((item) => (
+                  <MixCard key={`${item.model ?? "default"}:${item.id}`} item={item} />
+                ))}
+              </div>
+            </SharedPlayerProvider>
           )}
         </>
       ) : loading ? (

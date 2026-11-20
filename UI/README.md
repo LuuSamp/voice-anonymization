@@ -11,6 +11,16 @@ React app to listen to and inspect anonymization outputs. Not a product dashboar
 | **Voices** | Clean LibriSpeech vs blur-only (no U-Net, no background). |
 | **Import** | Upload one file; live FastAPI separate / blur / pipeline. |
 
+### Filter chrome (Mixes / Difficulty)
+
+Shared `CatalogFilterBar`:
+
+- **Separator model** — which trained separator’s *exports* you browse (not blur). Friendly labels such as “SNR-trained U-Net” / “Source-count-trained U-Net”.
+- **Scene density** — All / Sparse (1 interferer) / Moderate (3) / Dense (6).
+- **Status line** — e.g. `N mixes · SNR-trained U-Net · blur: cascade` (blur is a readout only).
+
+Difficulty adds **Map view** (Error map | Metrics) and shows **Projection** or **Axes** for the active view only. Voices has no model/tier filters. Import keeps the blur `<select>` with friendly option labels; values stay `cascade` | `low_pass` | `mfcc`.
+
 Mixes, Difficulty, and Voices read static JSON under `UI/public/`. Import calls the API.
 
 ## Run
@@ -92,7 +102,10 @@ With `include_specs=true`, `specs` uses the same keys (PNG). `/blur` does not lo
 | Path | Role |
 |------|------|
 | `UI/src/App.tsx` | Tabs, Mixes filters, catalog load |
+| `UI/src/filters/catalogFilters.ts` | Friendly labels, tier maps, status line helpers |
+| `UI/src/components/filters/CatalogFilterBar.tsx` | Shared model / density / status chrome |
 | `UI/src/difficulty/DifficultyPanel.tsx` | Difficulty tab |
+| `UI/src/difficulty/DifficultyViewControls.tsx` | Map view + Projection or Axes |
 | `UI/src/difficulty/ScatterPlot.tsx` | Scatter + lasso |
 | `UI/src/components/MixCard.tsx` | Spectrogram tile |
 | `UI/src/components/ImportPanel.tsx` | Upload + API |
