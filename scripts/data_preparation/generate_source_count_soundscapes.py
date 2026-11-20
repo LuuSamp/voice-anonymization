@@ -78,7 +78,7 @@ def parse_args(argv: list[str] | None = None) -> argparse.Namespace:
         "--snr-tier",
         choices=tuple(SNR_TIERS.keys()),
         default=None,
-        help="SNR range while sweeping source count (default: medium)",
+        help="SNR range while sweeping source count (default: 0 dB)",
     )
     p.add_argument(
         "--out-subdir",

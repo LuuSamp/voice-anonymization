@@ -1,5 +1,12 @@
 import { useEffect, useMemo, useState } from "react";
-import type { SourceCountTier } from "../types";
+import {
+  defaultExperiment,
+  EXPERIMENT_FILTERS,
+  inferExperimentFromTier,
+  tierFiltersFor,
+  type TierFilterId,
+} from "../experimentFilters";
+import type { Experiment } from "../types";
 import {
   axisLabel,
   errorProjectionKeys,
@@ -17,22 +24,23 @@ import type {
   ErrorProjection,
 } from "./types";
 
-const TIER_FILTERS: { id: "all" | "sparse" | "moderate" | "dense"; label: string }[] = [
-  { id: "all", label: "All" },
-  { id: "sparse", label: "Sparse (1)" },
-  { id: "moderate", label: "Moderate (3)" },
-  { id: "dense", label: "Dense (6)" },
-];
-
 /** Large fixed canvas so data-space clusters map to more pixels (scroll if needed). */
 const CANVAS_W = 2400;
 const CANVAS_H = 1600;
 
+function sampleExperiment(sample: DifficultySample): Experiment {
+  if (sample.experiment === "source_count" || sample.experiment === "snr") {
+    return sample.experiment;
+  }
+  return inferExperimentFromTier(sample.tier);
+}
+
 export default function DifficultyFullscreenPage() {
   const [difficulty, setDifficulty] = useState<DifficultyCatalog | null>(null);
   const [loadError, setLoadError] = useState(false);
+  const [experiment, setExperiment] = useState<Experiment>("source_count");
   const [modelFilter, setModelFilter] = useState<string | null>(null);
-  const [tierFilter, setTierFilter] = useState<"all" | SourceCountTier>("all");
+  const [tierFilter, setTierFilter] = useState<TierFilterId>("all");
   const [viewMode, setViewMode] = useState<DifficultyViewMode>("error");
   const [errorProjection, setErrorProjection] = useState<ErrorProjection>("pca");
   const [metricsX, setMetricsX] = useState("voice_sdr");
@@ -61,6 +69,7 @@ export default function DifficultyFullscreenPage() {
         setMetricsY(my);
         const models = [...new Set((data.samples ?? []).map((s) => s.model))].sort();
         setModelFilter(models[0] ?? null);
+        setExperiment(defaultExperiment((data.samples ?? []).map(sampleExperiment)));
       })
       .catch(() => setLoadError(true));
   }, []);
@@ -69,6 +78,19 @@ export default function DifficultyFullscreenPage() {
     if (!difficulty) return [];
     return [...new Set(difficulty.samples.map((s) => s.model))].sort();
   }, [difficulty]);
+
+  const availableExperiments = useMemo(() => {
+    if (!difficulty) return EXPERIMENT_FILTERS;
+    const present = new Set(difficulty.samples.map(sampleExperiment));
+    const ordered = EXPERIMENT_FILTERS.filter((opt) => present.has(opt.id));
+    return ordered.length ? ordered : EXPERIMENT_FILTERS;
+  }, [difficulty]);
+
+  const tierFilters = useMemo(() => tierFiltersFor(experiment), [experiment]);
+
+  useEffect(() => {
+    setTierFilter("all");
+  }, [experiment]);
 
   const axisKeys = useMemo(
     () => numericAxisKeys(difficulty?.axes ?? {}),
@@ -96,17 +118,20 @@ export default function DifficultyFullscreenPage() {
 
   const filtered = useMemo(() => {
     let samples = difficulty?.samples ?? [];
+    samples = samples.filter((s) => sampleExperiment(s) === experiment);
     if (modelFilter) samples = samples.filter((s) => s.model === modelFilter);
     if (tierFilter !== "all") samples = samples.filter((s) => s.tier === tierFilter);
     return samples;
-  }, [difficulty, modelFilter, tierFilter]);
+  }, [difficulty, experiment, modelFilter, tierFilter]);
 
   const filteredClusters = useMemo(() => {
     let clusters = difficulty?.clusters ?? [];
+    const allowedTiers = new Set(filtered.map((s) => s.tier));
     if (modelFilter) clusters = clusters.filter((c) => c.model === modelFilter);
+    clusters = clusters.filter((c) => allowedTiers.has(c.id));
     if (tierFilter !== "all") clusters = clusters.filter((c) => c.id === tierFilter);
     return clusters;
-  }, [difficulty, modelFilter, tierFilter]);
+  }, [difficulty, filtered, modelFilter, tierFilter]);
 
   if (loadError || (difficulty !== null && difficulty.samples.length === 0)) {
     return (
@@ -133,6 +158,22 @@ export default function DifficultyFullscreenPage() {
         <a className="difficulty-fs-back" href="/">
           ← Listener
         </a>
+        {availableExperiments.length > 1 ? (
+          <div className="filters" role="tablist" aria-label="Experiment">
+            {availableExperiments.map((opt) => (
+              <button
+                key={opt.id}
+                type="button"
+                role="tab"
+                aria-selected={experiment === opt.id}
+                className={experiment === opt.id ? "filter active" : "filter"}
+                onClick={() => setExperiment(opt.id)}
+              >
+                {opt.label}
+              </button>
+            ))}
+          </div>
+        ) : null}
         <div className="filters" role="tablist" aria-label="Separator model">
           {models.map((id) => (
             <button
@@ -147,8 +188,8 @@ export default function DifficultyFullscreenPage() {
             </button>
           ))}
         </div>
-        <div className="filters" role="tablist" aria-label="Source-count tier">
-          {TIER_FILTERS.map((option) => (
+        <div className="filters" role="tablist" aria-label="Tier">
+          {tierFilters.map((option) => (
             <button
               key={option.id}
               type="button"
@@ -244,6 +285,7 @@ export default function DifficultyFullscreenPage() {
         ) : null}
         <p className="count difficulty-fs-count">
           {filtered.length} pts · {CANVAS_W}×{CANVAS_H}
+          {` · ${experiment === "snr" ? "SNR" : "source count"}`}
           {modelFilter ? ` · ${modelFilter}` : ""}
           {viewMode === "error" && errorReady ? ` · ${activeProjection}` : ""}
         </p>

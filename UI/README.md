@@ -15,15 +15,17 @@ Mixes, Difficulty, and Voices read static JSON under `UI/public/`. Import calls 
 
 ## Run
 
-Generate source-count eval mixes and at least one U-Net checkpoint first (root README). Then:
+Generate eval mixes (source-count and/or SNR) and at least one U-Net checkpoint first (root README). Then:
 
 ```bash
-python scripts/pipeline/generate_ui_samples.py
+python scripts/pipeline/generate_ui_samples.py --experiment both
 
 cd UI && npm install && npm run dev
 ```
 
-A bare exporter run writes all registry models, skips existing stems, and exports `difficulty.json` (`--max-per-tier 20`, `--max-voices 20`). Use `--no-skip-existing` to force re-separate, `--no-export-difficulty` to skip the scatter catalog, or `--model <id>` to restrict to one model. Missing spectrogram PNGs are still rebuilt when stems are reused. Voices stay under `ui_samples/voices/`.
+Default `--experiment both` regenerates UI stems for SNR + source-count manifests for all models in `configs/models.yaml`, skips existing stems, and exports `difficulty.json` joined against both pair CSVs (`--max-per-tier 20`, `--max-voices 20`). Use `--experiment source_count` or `--experiment snr` for one axis, `--no-skip-existing` to force re-separate, `--no-export-difficulty` to skip the scatter catalog, or `--model <id>` to restrict to one model. Missing spectrogram PNGs are still rebuilt when stems are reused. Voices stay under `ui_samples/voices/`.
+
+On Mixes and Difficulty, use the **Experiment** toggle (source count vs SNR) alongside the model toggle; tier chips swap with the active experiment.
 
 The API is only for the Import tab:
 
@@ -45,7 +47,7 @@ scripts/pipeline/generate_ui_samples.py
   → UI/public/audio/models/{model_id}/… + audio/voices/…
 
 scripts/evaluation/export_difficulty_catalog.py
-  → joins catalog + eval_pairs_sources_all.csv + voice_est stems
+  → joins catalog + eval_pairs_sources_all.csv (+ eval_pairs_all.csv for SNR) + voice_est stems
   → UI/public/difficulty.json
 ```
 
@@ -54,7 +56,7 @@ scripts/evaluation/export_difficulty_catalog.py
 ### `catalog.json`
 
 - `models[]` — `{ id, label, train_set }`
-- `items[]` — mixes with `model`, `tier`, `n_interferers`, SONYC `background` / `interferers`, and `stems` (`mix`, `voice_est`, `background_est`, `anonymized`). Each stem is `{ wav, spec }` under `/audio/models/{model_id}/…`
+- `items[]` — mixes with `model`, `experiment` (`source_count` | `snr`), `tier`, `n_interferers` (source-count) or SNR tier labels, SONYC `background` / `interferers`, and `stems` (`mix`, `voice_est`, `background_est`, `anonymized`). Each stem is `{ wav, spec }` under `/audio/models/{model_id}/…`
 - `voices[]` — `{ id, original, anonymized, transcript, speaker_id }` (shared; no model)
 
 ### `difficulty.json` (schema_version 1)
@@ -62,7 +64,7 @@ scripts/evaluation/export_difficulty_catalog.py
 - `defaults` — `{ x: "emb_x", y: "emb_y", color: "tier" }` when embeddings are present
 - `axes` — feature id → `{ label, unit, better? }`
 - `embedding` — `{ available, dim, model_id, projection, fit, projections }`. Default embedder is **128-d** `residual_logmel_stats_v2`
-- `samples[]` — `{ id, model, tier, features, embedding }`
+- `samples[]` — `{ id, model, experiment, tier, features, embedding }`
 - `clusters[]` — means by `(model, tier)`
 
 Useful flags: `--no-embedding`, `--no-umap`, `--reproject` (rewrite coords from stored vectors), `--embedder residual_logmel_v1` (legacy 64-d). Compare geometries with `scripts/evaluation/diagnose_residual_embeddings.py`. Formulas: [`docs/math/residual-embeddings.md`](../docs/math/residual-embeddings.md).

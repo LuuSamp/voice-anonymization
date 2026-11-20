@@ -31,28 +31,56 @@ from _common import REPO_ROOT, ensure_repo_on_path
 
 ensure_repo_on_path()
 
+from src.data_preparation.scaper_mixes import SNR_TIERS
 from src.data_preparation.scaper_source_count import SOURCE_COUNT_TIERS
 from src.data_preparation.soundbank.sonyc import SonycPresenceIndex
 from src.source_separation.registry import DEFAULT_MODELS, load_models_registry
 
-TIER_ORDER = ("sparse", "moderate", "dense")
+ExperimentName = str  # "source_count" | "snr"
+
+SC_TIER_ORDER = ("sparse", "moderate", "dense")
+SNR_TIER_ORDER = ("low", "medium", "high")
+TIER_ORDER = SC_TIER_ORDER  # backward-compat alias
+SC_TIERS = frozenset(SC_TIER_ORDER)
+SNR_TIER_NAMES = frozenset(SNR_TIERS.keys())
+ALL_TIER_ORDER = SC_TIER_ORDER + SNR_TIER_ORDER
+
 LEGACY_MODEL_ID = "unet_snr"
-CLIP_DIR_RE = re.compile(r"^(sparse|moderate|dense)_.+")
-GENERATE_HINT = (
+CLIP_DIR_RE = re.compile(r"^(sparse|moderate|dense|low|medium|high)_.+")
+GENERATE_HINT_SC = (
     "python scripts/data_preparation/generate_source_count_soundscapes.py "
-    "--source-count-tier {tier} --snr-tier medium "
+    "--source-count-tier {tier} --snr-min 0 --snr-max 0 "
     "--soundbank datasets/soundbanks/cohen_hadria_source_count "
     "--out-dir data/synthetic/mixes_sources_{tier}"
 )
-
-DEFAULT_MANIFESTS = tuple(
-    REPO_ROOT / "data" / "synthetic" / f"mixes_sources_{tier}" / f"manifest_sources_{tier}.csv"
-    for tier in TIER_ORDER
+GENERATE_HINT_SNR = (
+    "python scripts/data_preparation/generate_soundscapes.py "
+    "--preset eval --snr-tier {tier} "
+    "--out-dir data/synthetic/mixes_eval_{tier}"
 )
+
+DEFAULT_SC_MANIFESTS = tuple(
+    REPO_ROOT / "data" / "synthetic" / f"mixes_sources_{tier}" / f"manifest_sources_{tier}.csv"
+    for tier in SC_TIER_ORDER
+)
+DEFAULT_SNR_MANIFESTS = tuple(
+    REPO_ROOT / "data" / "synthetic" / f"mixes_eval_{tier}" / f"manifest_eval_{tier}.csv"
+    for tier in SNR_TIER_ORDER
+)
+DEFAULT_MANIFESTS = DEFAULT_SC_MANIFESTS  # backward-compat alias
+
+PAIRS_SC = REPO_ROOT / "data" / "processed" / "unet" / "eval_pairs_sources_all.csv"
+PAIRS_SNR = REPO_ROOT / "data" / "processed" / "unet" / "eval_pairs_all.csv"
 
 
 def parse_args(argv: list[str] | None = None) -> argparse.Namespace:
     p = argparse.ArgumentParser(description=__doc__)
+    p.add_argument(
+        "--experiment",
+        choices=("source_count", "snr", "both"),
+        default="both",
+        help="Which eval set(s) to export into the catalog (default: both)",
+    )
     p.add_argument(
         "--models-config",
         type=Path,
@@ -83,14 +111,17 @@ def parse_args(argv: list[str] | None = None) -> argparse.Namespace:
         "--max-per-tier",
         type=int,
         default=20,
-        help="Number of mixes to anonymize from each source-count tier (default: 20)",
+        help="Number of mixes to anonymize from each tier (per experiment; default: 20)",
     )
     p.add_argument(
         "--manifest",
         type=Path,
         action="append",
         dest="manifests",
-        help="Source-count mix manifest CSV (repeatable). Defaults to sparse/moderate/dense.",
+        help=(
+            "Mix manifest CSV (repeatable). Defaults depend on --experiment: "
+            "source-count sparse/moderate/dense and/or SNR low/medium/high."
+        ),
     )
     p.add_argument(
         "--sonyc-annotations",
@@ -151,6 +182,12 @@ def _load_csv(path: Path) -> list[dict[str, str]]:
         return list(csv.DictReader(f))
 
 
+def _infer_experiment_from_tier(tier: str) -> ExperimentName:
+    if tier in SNR_TIER_NAMES:
+        return "snr"
+    return "source_count"
+
+
 def _parse_source_count_tier(row: dict[str, str]) -> str | None:
     if row.get("source_count_tier"):
         return row["source_count_tier"].strip().lower()
@@ -165,6 +202,49 @@ def _parse_source_count_tier(row: dict[str, str]) -> str | None:
         if count == n:
             return tier
     return None
+
+
+def _parse_snr_tier(row: dict[str, str]) -> str | None:
+    raw = (row.get("snr_tier") or "").strip().lower()
+    if raw in SNR_TIER_NAMES:
+        return raw
+    return None
+
+
+def _parse_row_tier(row: dict[str, str], experiment: ExperimentName) -> str | None:
+    if experiment == "snr":
+        return _parse_snr_tier(row)
+    return _parse_source_count_tier(row)
+
+
+def _snr_tier_from_manifest_path(path: Path) -> str | None:
+    stem = path.stem.lower()
+    for tier in SNR_TIER_ORDER:
+        if stem == f"manifest_eval_{tier}" or stem.endswith(f"_{tier}"):
+            return tier
+    for part in path.parts:
+        for tier in SNR_TIER_ORDER:
+            if part == f"mixes_eval_{tier}":
+                return tier
+    return None
+
+
+def _default_manifests_for_experiment(experiment: str) -> list[tuple[ExperimentName, Path]]:
+    out: list[tuple[ExperimentName, Path]] = []
+    if experiment in ("source_count", "both"):
+        out.extend(("source_count", path) for path in DEFAULT_SC_MANIFESTS)
+    if experiment in ("snr", "both"):
+        out.extend(("snr", path) for path in DEFAULT_SNR_MANIFESTS)
+    return out
+
+
+def _pairs_for_experiment(experiment: str) -> list[Path]:
+    paths: list[Path] = []
+    if experiment in ("source_count", "both"):
+        paths.append(PAIRS_SC)
+    if experiment in ("snr", "both"):
+        paths.append(PAIRS_SNR)
+    return paths
 
 
 def _resolve_wav(path_str: str) -> Path:
@@ -210,41 +290,77 @@ def _relink(src: Path, dst: Path) -> None:
     dst.symlink_to(src.resolve())
 
 
-def _load_manifests(paths: list[Path]) -> list[Path]:
-    missing = [path for path in paths if not path.is_file()]
-    found = [path for path in paths if path.is_file()]
+def _load_manifests(
+    entries: list[tuple[ExperimentName, Path]],
+) -> list[tuple[ExperimentName, Path]]:
+    missing = [(exp, path) for exp, path in entries if not path.is_file()]
+    found = [(exp, path) for exp, path in entries if path.is_file()]
     if not found:
-        examples = "\n  ".join(GENERATE_HINT.format(tier=tier) for tier in TIER_ORDER)
-        missing_list = "\n  ".join(str(path) for path in missing)
+        hints: list[str] = []
+        experiments = {exp for exp, _ in entries}
+        if "source_count" in experiments:
+            hints.extend(GENERATE_HINT_SC.format(tier=tier) for tier in SC_TIER_ORDER)
+        if "snr" in experiments:
+            hints.extend(GENERATE_HINT_SNR.format(tier=tier) for tier in SNR_TIER_ORDER)
+        examples = "\n  ".join(hints) if hints else "(no default manifests)"
+        missing_list = "\n  ".join(str(path) for _, path in missing)
         raise SystemExit(
-            "No source-count manifests found. Generate mixes first, for example:\n"
+            "No manifests found. Generate mixes first, for example:\n"
             f"  {examples}\n"
             f"Looked for:\n  {missing_list}"
         )
-    for path in missing:
+    for _, path in missing:
         print(f"Warning: manifest not found, skipping {path}")
     return found
+
+
+def _annotate_rows(
+    path: Path,
+    experiment: ExperimentName,
+    rows: list[dict[str, str]],
+) -> list[dict[str, str]]:
+    """Attach experiment (+ snr_tier from path when missing) to each row."""
+    path_snr = _snr_tier_from_manifest_path(path) if experiment == "snr" else None
+    annotated: list[dict[str, str]] = []
+    for row in rows:
+        copy = dict(row)
+        copy["_experiment"] = experiment
+        if experiment == "snr" and not (copy.get("snr_tier") or "").strip() and path_snr:
+            copy["snr_tier"] = path_snr
+        annotated.append(copy)
+    return annotated
 
 
 def _sample_rows(
     rows: list[dict[str, str]],
     max_per_tier: int,
 ) -> list[dict[str, str]]:
-    grouped: dict[str, list[dict[str, str]]] = defaultdict(list)
+    grouped: dict[tuple[str, str], list[dict[str, str]]] = defaultdict(list)
     for row in rows:
-        tier = _parse_source_count_tier(row)
+        experiment = (row.get("_experiment") or "source_count").strip()
+        tier = _parse_row_tier(row, experiment)
         if not tier:
             continue
-        grouped[tier].append(row)
+        grouped[(experiment, tier)].append(row)
+
+    order: list[tuple[str, str]] = []
+    for experiment in ("source_count", "snr"):
+        tiers = SC_TIER_ORDER if experiment == "source_count" else SNR_TIER_ORDER
+        for tier in tiers:
+            order.append((experiment, tier))
 
     sampled: list[dict[str, str]] = []
-    for tier in TIER_ORDER:
-        bucket = grouped.get(tier, [])
+    seen: set[tuple[str, str]] = set()
+    for key in order:
+        bucket = grouped.get(key, [])
+        if not bucket:
+            continue
+        seen.add(key)
         bucket.sort(key=lambda r: (r.get("mix_index") or "", r.get("mix_wav") or ""))
         sampled.extend(bucket[:max_per_tier])
-    extra_tiers = [tier for tier in grouped if tier not in TIER_ORDER]
-    for tier in extra_tiers:
-        bucket = grouped[tier]
+    for key, bucket in grouped.items():
+        if key in seen:
+            continue
         bucket.sort(key=lambda r: (r.get("mix_index") or "", r.get("mix_wav") or ""))
         sampled.extend(bucket[:max_per_tier])
     return sampled
@@ -515,14 +631,22 @@ def _build_item(
     model_id: str,
     clip_id: str,
     tier: str,
+    experiment: ExperimentName,
     row: dict[str, str],
     index: SonycPresenceIndex,
 ) -> dict:
-    n_interferers = row.get("n_interferers")
-    try:
-        n_interferers_val: int | str = int(n_interferers) if n_interferers not in (None, "") else 0
-    except ValueError:
-        n_interferers_val = n_interferers or 0
+    if experiment == "snr":
+        n_interferers_val: int | str = 0
+    else:
+        n_interferers = row.get("n_interferers")
+        try:
+            n_interferers_val = int(n_interferers) if n_interferers not in (None, "") else 0
+        except ValueError:
+            n_interferers_val = n_interferers or 0
+
+    snr_tier = (row.get("snr_tier") or "").strip()
+    if experiment == "snr" and not snr_tier:
+        snr_tier = tier
 
     background_raw = row.get("background_source") or ""
     background = index.labeled_source(background_raw) if background_raw else {"file": "", "labels": []}
@@ -530,9 +654,10 @@ def _build_item(
     return {
         "id": clip_id,
         "model": model_id,
+        "experiment": experiment,
         "tier": tier,
         "n_interferers": n_interferers_val,
-        "snr_tier": (row.get("snr_tier") or "").strip(),
+        "snr_tier": snr_tier,
         "original": stems["mix"]["wav"],
         "anonymized": stems["anonymized"]["wav"],
         "stems": stems,
@@ -543,13 +668,29 @@ def _build_item(
 
 def main(argv: list[str] | None = None) -> int:
     args = parse_args(argv)
-    manifests = _load_manifests(args.manifests or list(DEFAULT_MANIFESTS))
+    if args.manifests:
+        # Explicit manifests: infer experiment from path/contents (default source_count).
+        manifest_entries: list[tuple[ExperimentName, Path]] = []
+        for path in args.manifests:
+            exp: ExperimentName = "snr" if _snr_tier_from_manifest_path(path) else "source_count"
+            if args.experiment == "snr":
+                exp = "snr"
+            elif args.experiment == "source_count":
+                exp = "source_count"
+            manifest_entries.append((exp, path))
+    else:
+        manifest_entries = _default_manifests_for_experiment(args.experiment)
+
+    manifests = _load_manifests(manifest_entries)
     rows: list[dict[str, str]] = []
-    for path in manifests:
-        rows.extend(_load_csv(path))
+    for experiment, path in manifests:
+        rows.extend(_annotate_rows(path, experiment, _load_csv(path)))
     selected = _sample_rows(rows, args.max_per_tier)
     if not selected:
-        raise SystemExit("Manifests have no rows with a source_count_tier / n_interferers value")
+        raise SystemExit(
+            "Manifests have no rows with a resolvable tier "
+            "(source_count_tier / n_interferers or snr_tier)"
+        )
 
     index = _load_presence_index(args.sonyc_annotations)
     audio_public = args.ui_public / "audio"
@@ -559,7 +700,8 @@ def main(argv: list[str] | None = None) -> int:
     stats = {"migrated": migrated, "skipped": 0, "separated": 0, "specs_filled": 0}
     row_by_clip: dict[str, dict[str, str]] = {}
     for row in selected:
-        tier = _parse_source_count_tier(row) or "unknown"
+        experiment = (row.get("_experiment") or "source_count").strip()
+        tier = _parse_row_tier(row, experiment) or "unknown"
         row_by_clip[_clip_id(tier, row)] = row
 
     for meta in export_models:
@@ -568,7 +710,8 @@ def main(argv: list[str] | None = None) -> int:
         load_mono = None
         sf = None
         for i, row in enumerate(selected, start=1):
-            tier = _parse_source_count_tier(row) or "unknown"
+            experiment = (row.get("_experiment") or "source_count").strip()
+            tier = _parse_row_tier(row, experiment) or "unknown"
             clip_id = _clip_id(tier, row)
             mix_path = _resolve_wav(row["mix_wav"])
             if not mix_path.is_file():
@@ -644,17 +787,34 @@ def main(argv: list[str] | None = None) -> int:
                 continue
             row = row_by_clip.get(clip_id)
             if row is None:
-                # Still include if we can infer tier from clip id.
+                # Still include if we can infer tier/experiment from clip id.
                 tier = clip_id.split("_", 1)[0] if "_" in clip_id else "unknown"
+                experiment = _infer_experiment_from_tier(tier)
                 row = {
-                    "source_count_tier": tier,
-                    "n_interferers": str(SOURCE_COUNT_TIERS.get(tier, "")),
-                    "snr_tier": "",
+                    "_experiment": experiment,
+                    "source_count_tier": tier if experiment == "source_count" else "",
+                    "n_interferers": str(SOURCE_COUNT_TIERS.get(tier, 0)),
+                    "snr_tier": tier if experiment == "snr" else "",
                     "background_source": "",
                     "interferer_sources": "",
                 }
-            tier = _parse_source_count_tier(row) or (clip_id.split("_", 1)[0] if "_" in clip_id else "unknown")
-            items.append(_build_item(model_id=model_id, clip_id=clip_id, tier=tier, row=row, index=index))
+            experiment = (row.get("_experiment") or "").strip() or _infer_experiment_from_tier(
+                clip_id.split("_", 1)[0] if "_" in clip_id else "unknown"
+            )
+            tier = (
+                _parse_row_tier(row, experiment)
+                or (clip_id.split("_", 1)[0] if "_" in clip_id else "unknown")
+            )
+            items.append(
+                _build_item(
+                    model_id=model_id,
+                    clip_id=clip_id,
+                    tier=tier,
+                    experiment=experiment,
+                    row=row,
+                    index=index,
+                )
+            )
 
             # Ensure public symlinks exist even if this model wasn't in export_models.
             mix_path = _resolve_wav(row["mix_wav"]) if row.get("mix_wav") else None
@@ -671,10 +831,18 @@ def main(argv: list[str] | None = None) -> int:
                 if spec_src.is_file():
                     _relink(spec_src, public_dir / spec_name)
 
+    exp_rank = {"source_count": 0, "snr": 1}
+
+    def _tier_rank(tier: str) -> int:
+        if tier in ALL_TIER_ORDER:
+            return ALL_TIER_ORDER.index(tier)
+        return len(ALL_TIER_ORDER)
+
     items.sort(
         key=lambda item: (
             item.get("model") or "",
-            TIER_ORDER.index(item["tier"]) if item["tier"] in TIER_ORDER else len(TIER_ORDER),
+            exp_rank.get(item.get("experiment") or "", 9),
+            _tier_rank(item["tier"]),
             int(item["n_interferers"]) if isinstance(item["n_interferers"], int) else 0,
             item["id"],
         )
@@ -713,9 +881,10 @@ def main(argv: list[str] | None = None) -> int:
             sys.path.insert(0, str(eval_dir))
         from export_difficulty_catalog import export_difficulty
 
+        pairs_paths = _pairs_for_experiment(args.experiment)
         export_difficulty(
             catalog_path=catalog_path,
-            pairs_path=REPO_ROOT / "data" / "processed" / "unet" / "eval_pairs_sources_all.csv",
+            pairs_path=pairs_paths,
             samples_dir=args.samples_dir,
             out_json=args.ui_public / "difficulty.json",
             out_csv=REPO_ROOT / "results" / "difficulty_detail.csv",

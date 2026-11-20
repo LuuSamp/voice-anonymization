@@ -3,8 +3,14 @@ import MixCard from "./components/MixCard";
 import VoiceCard from "./components/VoiceCard";
 import ImportPanel from "./components/ImportPanel";
 import DifficultyPanel from "./difficulty/DifficultyPanel";
+import {
+  defaultExperiment,
+  EXPERIMENT_FILTERS,
+  inferExperimentFromTier,
+  tierFiltersFor,
+} from "./experimentFilters";
 import { SharedPlayerProvider } from "./hooks/useSharedPlayer";
-import type { Catalog, CatalogItem, CatalogModel, SourceCountTier } from "./types";
+import type { Catalog, CatalogItem, CatalogModel, Experiment, MixTier } from "./types";
 
 const PAGE_TABS = [
   { id: "mixes" as const, label: "Mixes" },
@@ -13,21 +19,30 @@ const PAGE_TABS = [
   { id: "import" as const, label: "Import" },
 ];
 
-const TIER_FILTERS: { id: "all" | "sparse" | "moderate" | "dense"; label: string }[] = [
-  { id: "all", label: "All" },
-  { id: "sparse", label: "Sparse (1)" },
-  { id: "moderate", label: "Moderate (3)" },
-  { id: "dense", label: "Dense (6)" },
-];
-
 const GENERATE_COMMAND = `python scripts/pipeline/generate_ui_samples.py`;
 
-const TIER_RANK: Record<string, number> = { sparse: 0, moderate: 1, dense: 2 };
+const TIER_RANK: Record<string, number> = {
+  sparse: 0,
+  moderate: 1,
+  dense: 2,
+  low: 3,
+  medium: 4,
+  high: 5,
+};
+
+function itemExperiment(item: CatalogItem): Experiment {
+  if (item.experiment === "source_count" || item.experiment === "snr") {
+    return item.experiment;
+  }
+  return inferExperimentFromTier(item.tier);
+}
 
 function sortItems(items: CatalogItem[]): CatalogItem[] {
   return [...items].sort((a, b) => {
     const modelDelta = (a.model ?? "").localeCompare(b.model ?? "");
     if (modelDelta !== 0) return modelDelta;
+    const expDelta = itemExperiment(a).localeCompare(itemExperiment(b));
+    if (expDelta !== 0) return expDelta;
     const tierDelta = (TIER_RANK[a.tier] ?? 99) - (TIER_RANK[b.tier] ?? 99);
     if (tierDelta !== 0) return tierDelta;
     if (a.n_interferers !== b.n_interferers) return a.n_interferers - b.n_interferers;
@@ -59,7 +74,8 @@ export default function App() {
   const [catalog, setCatalog] = useState<Catalog | null>(null);
   const [loadError, setLoadError] = useState(false);
   const [page, setPage] = useState<"mixes" | "difficulty" | "voices" | "import">("mixes");
-  const [filter, setFilter] = useState<"all" | SourceCountTier>("all");
+  const [experiment, setExperiment] = useState<Experiment>("source_count");
+  const [filter, setFilter] = useState<"all" | MixTier>("all");
   const [modelFilter, setModelFilter] = useState<string | null>(null);
 
   useEffect(() => {
@@ -69,16 +85,26 @@ export default function App() {
         return (await response.json()) as Catalog;
       })
       .then((data) => {
+        const items = sortItems(data.items ?? []);
         setCatalog({
           ...data,
-          items: sortItems(data.items ?? []),
+          items,
           voices: [...(data.voices ?? [])].sort((a, b) => a.id.localeCompare(b.id)),
         });
+        setExperiment(defaultExperiment(items.map(itemExperiment)));
       })
       .catch(() => setLoadError(true));
   }, []);
 
   const models = useMemo(() => catalogModels(catalog), [catalog]);
+
+  const availableExperiments = useMemo(() => {
+    const present = new Set((catalog?.items ?? []).map(itemExperiment));
+    const ordered = EXPERIMENT_FILTERS.filter((opt) => present.has(opt.id));
+    return ordered.length ? ordered : EXPERIMENT_FILTERS;
+  }, [catalog]);
+
+  const tierFilters = useMemo(() => tierFiltersFor(experiment), [experiment]);
 
   useEffect(() => {
     if (!models.length) {
@@ -91,12 +117,17 @@ export default function App() {
     });
   }, [models]);
 
+  useEffect(() => {
+    setFilter("all");
+  }, [experiment]);
+
   const visibleMixes = useMemo(() => {
     let items = catalog?.items ?? [];
+    items = items.filter((item) => itemExperiment(item) === experiment);
     if (modelFilter) items = items.filter((item) => (item.model ?? models[0]?.id) === modelFilter);
     if (filter !== "all") items = items.filter((item) => item.tier === filter);
     return items;
-  }, [catalog, filter, modelFilter, models]);
+  }, [catalog, experiment, filter, modelFilter, models]);
 
   const voices = catalog?.voices ?? [];
   const loading = catalog === null && !loadError;
@@ -148,9 +179,28 @@ export default function App() {
           models={models}
           modelFilter={modelFilter}
           onModelFilter={setModelFilter}
+          experiment={experiment}
+          onExperiment={setExperiment}
+          availableExperiments={availableExperiments}
         />
       ) : page === "mixes" ? (
         <>
+          {availableExperiments.length > 1 ? (
+            <div className="filters" role="tablist" aria-label="Experiment">
+              {availableExperiments.map((opt) => (
+                <button
+                  key={opt.id}
+                  type="button"
+                  role="tab"
+                  aria-selected={experiment === opt.id}
+                  className={experiment === opt.id ? "filter active" : "filter"}
+                  onClick={() => setExperiment(opt.id)}
+                >
+                  {opt.label}
+                </button>
+              ))}
+            </div>
+          ) : null}
           {models.length > 0 ? (
             <div className="filters" role="tablist" aria-label="Separator model">
               {models.map((model) => (
@@ -168,8 +218,8 @@ export default function App() {
               ))}
             </div>
           ) : null}
-          <div className="filters" role="tablist" aria-label="Source-count tier">
-            {TIER_FILTERS.map((option) => (
+          <div className="filters" role="tablist" aria-label="Tier">
+            {tierFilters.map((option) => (
               <button
                 key={option.id}
                 type="button"
@@ -187,12 +237,13 @@ export default function App() {
           ) : mixesEmpty ? (
             <EmptyState
               title="No mix samples yet"
-              body="Generate source-count mixes if needed, then run the exporter so this page can load spectrograms and stems."
+              body="Generate mixes if needed, then run the exporter so this page can load spectrograms and stems."
             />
           ) : (
             <>
               <p className="count">
                 {visibleMixes.length} mix{visibleMixes.length === 1 ? "" : "es"}
+                {` · ${experiment === "snr" ? "SNR" : "source count"}`}
                 {modelFilter ? ` · ${modelFilter}` : ""}
                 {filter !== "all" ? ` · ${filter}` : ""}
               </p>

@@ -1,0 +1,101 @@
+{
+  "schema_version": 1,
+  "generated_at": null,
+  "defaults": {
+    "x": "speaker_drop",
+    "y": "scene_retention",
+    "color": "tier"
+  },
+  "axes": {
+    "speaker_drop": { "label": "Speaker drop", "better": "higher" },
+    "scene_retention": { "label": "Scene retention", "better": "higher" },
+    "speaker_acc_mix": { "label": "Speaker acc (mix)" },
+    "speaker_acc_anon": { "label": "Speaker acc (anon)" },
+    "scene_macro_auprc_mix": { "label": "Scene macro-AUPRC (mix)" },
+    "scene_macro_auprc_anon": { "label": "Scene macro-AUPRC (anon)" },
+    "speech_coverage_anon": { "label": "Speech coverage (anon)" },
+    "emb_x": { "label": "Change PC1" },
+    "emb_y": { "label": "Change PC2" },
+    "umap8_x": { "label": "Change UMAP-8 1" },
+    "umap8_y": { "label": "Change UMAP-8 2" }
+  },
+  "embedding": {
+    "available": true,
+    "dim": 128,
+    "model_id": "residual_logmel_stats_v2",
+    "projections": {
+      "pca": { "x": "emb_x", "y": "emb_y", "fit": "per_model" },
+      "umap8": {
+        "x": "umap8_x",
+        "y": "umap8_y",
+        "n_neighbors": 8,
+        "min_dist": 0.1,
+        "metric": "euclidean",
+        "seed": 0
+      }
+    }
+  },
+  "samples": [
+    {
+      "id": "sparse_000001",
+      "model": "unet_sources",
+      "tier": "sparse",
+      "n_interferers": 1,
+      "features": {
+        "speaker_drop": 0.8,
+        "scene_retention": 0.95,
+        "speaker_acc_mix": 1.0,
+        "speaker_acc_anon": 0.2,
+        "scene_macro_auprc_mix": 0.7,
+        "scene_macro_auprc_anon": 0.665,
+        "speech_coverage_anon": 0.9,
+        "emb_x": 0.1,
+        "emb_y": -0.2,
+        "umap8_x": 0.3,
+        "umap8_y": 0.1
+      },
+      "embedding": [0.0, 0.1]
+    },
+    {
+      "id": "moderate_000002",
+      "model": "unet_sources",
+      "tier": "moderate",
+      "n_interferers": 3,
+      "features": {
+        "speaker_drop": 0.4,
+        "scene_retention": 0.7,
+        "speaker_acc_mix": 1.0,
+        "speaker_acc_anon": 0.6,
+        "scene_macro_auprc_mix": 0.5,
+        "scene_macro_auprc_anon": 0.35,
+        "speech_coverage_anon": 0.8,
+        "emb_x": -0.3,
+        "emb_y": 0.4,
+        "umap8_x": -0.2,
+        "umap8_y": 0.5
+      },
+      "embedding": [0.2, -0.1]
+    },
+    {
+      "id": "dense_000003",
+      "model": "unet_sources",
+      "tier": "dense",
+      "n_interferers": 6,
+      "features": {
+        "speaker_drop": 0.1,
+        "scene_retention": null,
+        "speaker_acc_mix": 0.5,
+        "speaker_acc_anon": 0.4,
+        "scene_macro_auprc_mix": 0.0,
+        "scene_macro_auprc_anon": 0.1,
+        "speech_coverage_anon": 0.6,
+        "emb_x": 0.5,
+        "emb_y": 0.0,
+        "umap8_x": 0.6,
+        "umap8_y": -0.1
+      },
+      "embedding": [-0.1, 0.3]
+    }
+  ],
+  "clusters": []
+}

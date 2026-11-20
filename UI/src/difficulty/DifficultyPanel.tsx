@@ -1,7 +1,13 @@
 import { useEffect, useMemo, useState } from "react";
 import MixCard from "../components/MixCard";
+import {
+  EXPERIMENT_FILTERS,
+  inferExperimentFromTier,
+  tierFiltersFor,
+  type TierFilterId,
+} from "../experimentFilters";
 import { SharedPlayerProvider } from "../hooks/useSharedPlayer";
-import type { CatalogItem, CatalogModel, SourceCountTier } from "../types";
+import type { CatalogItem, CatalogModel, Experiment } from "../types";
 import {
   axisLabel,
   errorProjectionKeys,
@@ -14,27 +20,33 @@ import {
 } from "./axes";
 import ScatterPlot from "./ScatterPlot";
 import type {
+  AxisSpec,
   DifficultyCatalog,
   DifficultySample,
   DifficultyViewMode,
   ErrorProjection,
 } from "./types";
 
-const TIER_FILTERS: { id: "all" | "sparse" | "moderate" | "dense"; label: string }[] = [
-  { id: "all", label: "All" },
-  { id: "sparse", label: "Sparse (1)" },
-  { id: "moderate", label: "Moderate (3)" },
-  { id: "dense", label: "Dense (6)" },
-];
-
 const EXPORT_COMMAND = `python scripts/evaluation/export_difficulty_catalog.py`;
+
+const LASSO_MEAN_KEYS = ["voice_sdr", "voice_sir", "voice_sar"];
 
 type Props = {
   catalogItems: CatalogItem[];
   models: CatalogModel[];
   modelFilter: string | null;
   onModelFilter: (id: string) => void;
+  experiment: Experiment;
+  onExperiment: (experiment: Experiment) => void;
+  availableExperiments: { id: Experiment; label: string }[];
 };
+
+function sampleExperiment(sample: DifficultySample): Experiment {
+  if (sample.experiment === "source_count" || sample.experiment === "snr") {
+    return sample.experiment;
+  }
+  return inferExperimentFromTier(sample.tier);
+}
 
 function liveMeans(samples: DifficultySample[], keys: string[]): Record<string, number> {
   const out: Record<string, number> = {};
@@ -49,6 +61,36 @@ function liveMeans(samples: DifficultySample[], keys: string[]): Record<string, 
 
 function sampleKey(sample: DifficultySample): string {
   return `${sample.model}:${sample.id}`;
+}
+
+function LassoMeanRow({
+  label,
+  count,
+  means,
+  axes,
+}: {
+  label: string;
+  count: number;
+  means: Record<string, number>;
+  axes: Record<string, AxisSpec>;
+}) {
+  return (
+    <div className="lasso-means-row" aria-label={`${label} means`}>
+      <span className="lasso-means-label">{label}</span>
+      <div className="metric-chip">
+        <span className="metric-key">n</span>
+        <span className="metric-val">{count}</span>
+      </div>
+      {count > 0
+        ? LASSO_MEAN_KEYS.filter((key) => typeof means[key] === "number").map((key) => (
+            <div key={key} className="metric-chip">
+              <span className="metric-key">{axisLabel(axes, key)}</span>
+              <span className="metric-val">{means[key].toFixed(1)}</span>
+            </div>
+          ))
+        : null}
+    </div>
+  );
 }
 
 function findCatalogItem(
@@ -68,16 +110,23 @@ export default function DifficultyPanel({
   models,
   modelFilter,
   onModelFilter,
+  experiment,
+  onExperiment,
+  availableExperiments,
 }: Props) {
   const [difficulty, setDifficulty] = useState<DifficultyCatalog | null>(null);
   const [loadError, setLoadError] = useState(false);
-  const [tierFilter, setTierFilter] = useState<"all" | SourceCountTier>("all");
+  const [tierFilter, setTierFilter] = useState<TierFilterId>("all");
   const [viewMode, setViewMode] = useState<DifficultyViewMode>("error");
   const [errorProjection, setErrorProjection] = useState<ErrorProjection>("pca");
   const [metricsX, setMetricsX] = useState("voice_sdr");
   const [metricsY, setMetricsY] = useState("band_sdr_gap");
   const [selectedSamples, setSelectedSamples] = useState<DifficultySample[]>([]);
   const [focused, setFocused] = useState<DifficultySample | null>(null);
+
+  const tierFilters = useMemo(() => tierFiltersFor(experiment), [experiment]);
+  const experimentOptions =
+    availableExperiments.length > 0 ? availableExperiments : EXPERIMENT_FILTERS;
 
   useEffect(() => {
     fetch("/difficulty.json")
@@ -110,7 +159,11 @@ export default function DifficultyPanel({
 
   useEffect(() => {
     clearSelection();
-  }, [modelFilter, tierFilter, viewMode, errorProjection]);
+  }, [modelFilter, tierFilter, viewMode, errorProjection, experiment]);
+
+  useEffect(() => {
+    setTierFilter("all");
+  }, [experiment]);
 
   const axisKeys = useMemo(
     () => numericAxisKeys(difficulty?.axes ?? {}),
@@ -141,17 +194,20 @@ export default function DifficultyPanel({
 
   const filtered = useMemo(() => {
     let samples = difficulty?.samples ?? [];
+    samples = samples.filter((s) => sampleExperiment(s) === experiment);
     if (modelFilter) samples = samples.filter((s) => s.model === modelFilter);
     if (tierFilter !== "all") samples = samples.filter((s) => s.tier === tierFilter);
     return samples;
-  }, [difficulty, modelFilter, tierFilter]);
+  }, [difficulty, experiment, modelFilter, tierFilter]);
 
   const filteredClusters = useMemo(() => {
     let clusters = difficulty?.clusters ?? [];
+    const allowedTiers = new Set(filtered.map((s) => s.tier));
     if (modelFilter) clusters = clusters.filter((c) => c.model === modelFilter);
+    clusters = clusters.filter((c) => allowedTiers.has(c.id));
     if (tierFilter !== "all") clusters = clusters.filter((c) => c.id === tierFilter);
     return clusters;
-  }, [difficulty, modelFilter, tierFilter]);
+  }, [difficulty, filtered, modelFilter, tierFilter]);
 
   const stripMeans = useMemo(() => {
     if (filteredClusters.length === 1) return filteredClusters[0].means;
@@ -161,6 +217,21 @@ export default function DifficultyPanel({
   const selectedIds = useMemo(
     () => new Set(selectedSamples.map(sampleKey)),
     [selectedSamples],
+  );
+
+  const restSamples = useMemo(() => {
+    if (!selectedSamples.length) return [];
+    return filtered.filter((sample) => !selectedIds.has(sampleKey(sample)));
+  }, [filtered, selectedIds, selectedSamples.length]);
+
+  const selectionMeans = useMemo(
+    () => liveMeans(selectedSamples, LASSO_MEAN_KEYS),
+    [selectedSamples],
+  );
+
+  const restMeans = useMemo(
+    () => liveMeans(restSamples, LASSO_MEAN_KEYS),
+    [restSamples],
   );
 
   const focusedId = focused ? sampleKey(focused) : null;
@@ -204,6 +275,22 @@ export default function DifficultyPanel({
   return (
     <div className="difficulty-panel">
       <div className="difficulty-toolbar">
+        {experimentOptions.length > 1 ? (
+          <div className="filters" role="tablist" aria-label="Experiment">
+            {experimentOptions.map((opt) => (
+              <button
+                key={opt.id}
+                type="button"
+                role="tab"
+                aria-selected={experiment === opt.id}
+                className={experiment === opt.id ? "filter active" : "filter"}
+                onClick={() => onExperiment(opt.id)}
+              >
+                {opt.label}
+              </button>
+            ))}
+          </div>
+        ) : null}
         {models.length > 0 ? (
           <div className="filters" role="tablist" aria-label="Separator model">
             {models.map((model) => (
@@ -221,8 +308,8 @@ export default function DifficultyPanel({
             ))}
           </div>
         ) : null}
-        <div className="filters" role="tablist" aria-label="Source-count tier">
-          {TIER_FILTERS.map((option) => (
+        <div className="filters" role="tablist" aria-label="Tier">
+          {tierFilters.map((option) => (
             <button
               key={option.id}
               type="button"
@@ -330,6 +417,7 @@ export default function DifficultyPanel({
         {selectedSamples.length > 0
           ? ` · ${selectedSamples.length} selected`
           : ""}
+        {` · ${experiment === "snr" ? "SNR" : "source count"}`}
         {modelFilter ? ` · ${modelFilter}` : ""}
         {tierFilter !== "all" ? ` · ${tierFilter}` : ""}
         {viewMode === "error" && errorReady
@@ -355,7 +443,7 @@ export default function DifficultyPanel({
               showCentroids={viewMode === "metrics" || !errorReady}
               showColorLegend={viewMode === "error" && errorReady}
             />
-            <div className="metrics-strip" aria-label="Cluster / selection means">
+            <div className="metrics-strip" aria-label="Filter means">
               {Object.entries(stripMeans)
                 .filter(([key]) =>
                   viewMode === "error" && errorReady
@@ -372,6 +460,23 @@ export default function DifficultyPanel({
                 <span className="muted">No means for current filter</span>
               ) : null}
             </div>
+
+            {selectedSamples.length > 0 ? (
+              <div className="lasso-means" aria-label="Lasso means">
+                <LassoMeanRow
+                  label="Selection"
+                  count={selectedSamples.length}
+                  means={selectionMeans}
+                  axes={difficulty!.axes}
+                />
+                <LassoMeanRow
+                  label="Rest"
+                  count={restSamples.length}
+                  means={restMeans}
+                  axes={difficulty!.axes}
+                />
+              </div>
+            ) : null}
 
             {selectedSamples.length > 0 ? (
               <div

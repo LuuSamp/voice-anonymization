@@ -32,9 +32,9 @@ from src.data_preparation.soundbank.build import list_background_wavs
 PresetName = Literal["train", "eval", "overlay"]
 
 SNR_TIERS: dict[str, tuple[float, float]] = {
-    "low": (0.0, 6.0),
-    "medium": (6.0, 15.0),
-    "high": (15.0, 30.0),
+    "low": (-19.1, -3.5),
+    "medium": (-3.5, 0.0),
+    "high": (0.0, 7.4),
 }
 
 DEFAULT_REF_DB = -50.0
@@ -396,5 +396,5 @@ def resolve_snr(
         return SnrRange.from_tier(snr_tier)
     # Sensible defaults when nothing specified
     if preset_name == "train":
-        return SnrRange(20.0, 30.0)
+        return SnrRange(-19.1, 7.4)
     return SnrRange.from_tier("low")
