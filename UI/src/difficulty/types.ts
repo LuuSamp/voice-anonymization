@@ -18,7 +18,7 @@ export type DifficultyDefaults = {
 export type DifficultySample = {
   id: string;
   model: string;
-  experiment?: "source_count" | "snr";
+  data_generation?: "source_count" | "snr";
   tier: string;
   n_interferers: number | string;
   snr_tier?: string;

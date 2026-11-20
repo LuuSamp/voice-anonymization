@@ -1,7 +1,7 @@
-import type { CatalogModel } from "../../types";
+import type { CatalogModel, DataGeneration } from "../../types";
 import {
-  EXPERIMENT_FILTERS,
-  type Experiment,
+  DATA_GENERATION_FILTERS,
+  DATA_GENERATION_HELPER,
   SEPARATOR_MODEL_HELPER,
   formatCatalogStatus,
   modelPillLabel,
@@ -16,10 +16,10 @@ type Props = {
   onModelFilter: (id: string) => void;
   tierFilter: TierFilterId;
   onTierFilter: (id: TierFilterId) => void;
-  /** When omitted or empty, experiment row is hidden (main today). */
-  experiment?: Experiment;
-  onExperiment?: (id: Experiment) => void;
-  availableExperiments?: Experiment[];
+  /** When omitted or fewer than two options, data-generation row is hidden. */
+  dataGeneration?: DataGeneration;
+  onDataGeneration?: (id: DataGeneration) => void;
+  availableDataGenerations?: DataGeneration[];
   statusCount: number;
   statusNounSingular?: string;
   statusNounPlural?: string;
@@ -34,9 +34,9 @@ export default function CatalogFilterBar({
   onModelFilter,
   tierFilter,
   onTierFilter,
-  experiment,
-  onExperiment,
-  availableExperiments,
+  dataGeneration,
+  onDataGeneration,
+  availableDataGenerations,
   statusCount,
   statusNounSingular,
   statusNounPlural,
@@ -44,39 +44,18 @@ export default function CatalogFilterBar({
   statusExtra,
   className,
 }: Props) {
-  const showExperiment =
-    Boolean(onExperiment) &&
-    Array.isArray(availableExperiments) &&
-    availableExperiments.length > 1;
+  const showDataGeneration =
+    Boolean(onDataGeneration) &&
+    Array.isArray(availableDataGenerations) &&
+    availableDataGenerations.length > 1;
 
-  const activeExperiment: Experiment = experiment ?? "source_count";
-  const tierOptions = tierFiltersFor(activeExperiment);
-  const tierTitle = activeExperiment === "snr" ? "SNR tier" : "Scene density";
-  const tierAria = activeExperiment === "snr" ? "SNR tier" : "Scene density";
+  const active: DataGeneration = dataGeneration ?? "source_count";
+  const tierOptions = tierFiltersFor(active);
+  const tierTitle = active === "snr" ? "SNR tier" : "Scene density";
+  const tierAria = active === "snr" ? "SNR tier" : "Scene density";
 
   return (
     <div className={["catalog-filter-bar", className].filter(Boolean).join(" ")}>
-      {showExperiment ? (
-        <FilterGroup title="Experiment">
-          <div className="filters" role="tablist" aria-label="Experiment">
-            {EXPERIMENT_FILTERS.filter((opt) => availableExperiments!.includes(opt.id)).map(
-              (opt) => (
-                <button
-                  key={opt.id}
-                  type="button"
-                  role="tab"
-                  aria-selected={activeExperiment === opt.id}
-                  className={activeExperiment === opt.id ? "filter active" : "filter"}
-                  onClick={() => onExperiment!(opt.id)}
-                >
-                  {opt.label}
-                </button>
-              ),
-            )}
-          </div>
-        </FilterGroup>
-      ) : null}
-
       {models.length > 0 ? (
         <FilterGroup title="Separator model" helper={SEPARATOR_MODEL_HELPER}>
           <div className="filters" role="tablist" aria-label="Separator model">
@@ -96,6 +75,28 @@ export default function CatalogFilterBar({
           </div>
         </FilterGroup>
       ) : null}
+      
+      {showDataGeneration ? (
+        <FilterGroup title="Data generation" helper={DATA_GENERATION_HELPER}>
+          <div className="filters" role="tablist" aria-label="Data generation">
+            {DATA_GENERATION_FILTERS.filter((opt) =>
+              availableDataGenerations!.includes(opt.id),
+            ).map((opt) => (
+              <button
+                key={opt.id}
+                type="button"
+                role="tab"
+                aria-selected={active === opt.id}
+                className={active === opt.id ? "filter active" : "filter"}
+                onClick={() => onDataGeneration!(opt.id)}
+              >
+                {opt.label}
+              </button>
+            ))}
+          </div>
+        </FilterGroup>
+      ) : null}
+
 
       <FilterGroup title={tierTitle}>
         <div className="filters" role="tablist" aria-label={tierAria}>

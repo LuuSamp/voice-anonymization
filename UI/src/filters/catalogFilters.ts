@@ -1,12 +1,12 @@
-import type { CatalogModel, Experiment } from "../types";
+import type { CatalogModel, DataGeneration } from "../types";
 
-export type { Experiment };
+export type { DataGeneration };
 
 export type TierFilterId = "all" | string;
 
 export type TierFilterOption = { id: TierFilterId; label: string };
 
-export const EXPERIMENT_FILTERS: { id: Experiment; label: string }[] = [
+export const DATA_GENERATION_FILTERS: { id: DataGeneration; label: string }[] = [
   { id: "source_count", label: "Source count" },
   { id: "snr", label: "SNR" },
 ];
@@ -25,25 +25,37 @@ export const SNR_TIER_FILTERS: TierFilterOption[] = [
   { id: "high", label: "High" },
 ];
 
-export function tierFiltersFor(experiment: Experiment = "source_count"): TierFilterOption[] {
-  return experiment === "snr" ? SNR_TIER_FILTERS : SOURCE_COUNT_TIER_FILTERS;
+export function tierFiltersFor(
+  dataGeneration: DataGeneration = "source_count",
+): TierFilterOption[] {
+  return dataGeneration === "snr" ? SNR_TIER_FILTERS : SOURCE_COUNT_TIER_FILTERS;
 }
 
 /** Prefer source_count when present; else first available; else source_count. */
-export function defaultExperiment(
-  experiments: Iterable<Experiment | undefined | null>,
-): Experiment {
+export function defaultDataGeneration(
+  values: Iterable<DataGeneration | undefined | null>,
+): DataGeneration {
   const present = new Set(
-    [...experiments].filter((e): e is Experiment => e === "source_count" || e === "snr"),
+    [...values].filter((v): v is DataGeneration => v === "source_count" || v === "snr"),
   );
   if (present.has("source_count")) return "source_count";
   if (present.has("snr")) return "snr";
   return "source_count";
 }
 
-export function inferExperimentFromTier(tier: string): Experiment {
+export function inferDataGenerationFromTier(tier: string): DataGeneration {
   if (tier === "low" || tier === "medium" || tier === "high") return "snr";
   return "source_count";
+}
+
+/** Resolve data-generation method from catalog fields. */
+export function resolveDataGeneration(fields: {
+  data_generation?: string | null;
+  tier?: string | null;
+}): DataGeneration {
+  const explicit = fields.data_generation;
+  if (explicit === "source_count" || explicit === "snr") return explicit;
+  return inferDataGenerationFromTier(fields.tier ?? "");
 }
 
 /** Approved listening-chrome labels (override registry strings like “U-Net SNR (…)”). */
@@ -53,7 +65,10 @@ const KNOWN_MODEL_LABELS: Record<string, string> = {
 };
 
 export const SEPARATOR_MODEL_HELPER =
-  "This picks which trained separator’s exports you browse — not a blur method.";
+  "This picks which trained separator’s exports you browse.";
+
+export const DATA_GENERATION_HELPER =
+  "Method of generation for the eval data shown.";
 
 export const BLUR_MODE_LABELS: Record<string, string> = {
   cascade: "Cascade (low-pass → MFCC)",

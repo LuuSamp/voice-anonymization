@@ -89,12 +89,17 @@ DEFAULT_OUT = Path("UI/public/difficulty.json")
 DEFAULT_SAMPLES = Path("data/processed/ui_samples")
 
 
-def _infer_experiment(tier: str, explicit: str | None = None) -> str:
+def _infer_data_generation(tier: str, explicit: str | None = None) -> str:
     if explicit in ("source_count", "snr"):
         return explicit
     if tier in SNR_TIERS:
         return "snr"
     return "source_count"
+
+
+def _item_data_generation(item: dict) -> str | None:
+    value = item.get("data_generation")
+    return value if value else None
 
 
 def _infer_tier_from_path(mix_path: Path, pairs_csv: Path | None = None) -> str | None:
@@ -327,7 +332,7 @@ def reproject_difficulty(
             {
                 "id": s["id"],
                 "model": s["model"],
-                "experiment": s.get("experiment"),
+                "data_generation": s.get("data_generation"),
                 "tier": s["tier"],
                 "n_interferers": s.get("n_interferers"),
                 "snr_tier": s.get("snr_tier"),
@@ -424,14 +429,14 @@ def export_difficulty(
             continue
 
         tier = item.get("tier") or match.group(1)
-        experiment = _infer_experiment(
+        data_generation = _infer_data_generation(
             str(tier),
-            (item.get("experiment") or None),
+            _item_data_generation(item),
         )
         meta = {
             "id": clip_id,
             "model": model,
-            "experiment": experiment,
+            "data_generation": data_generation,
             "tier": tier,
             "n_interferers": item.get("n_interferers"),
             "snr_tier": item.get("snr_tier") or pair.get("snr_tier"),
@@ -448,7 +453,7 @@ def export_difficulty(
         sample = {
             "id": clip_id,
             "model": model,
-            "experiment": experiment,
+            "data_generation": data_generation,
             "tier": meta["tier"],
             "n_interferers": int(meta["n_interferers"] or 0)
             if str(meta["n_interferers"] or "").isdigit()
@@ -477,7 +482,7 @@ def export_difficulty(
             {
                 "id": sample["id"],
                 "model": sample["model"],
-                "experiment": sample.get("experiment"),
+                "data_generation": sample.get("data_generation"),
                 "tier": sample["tier"],
                 "n_interferers": sample["n_interferers"],
                 "snr_tier": sample["snr_tier"],

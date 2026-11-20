@@ -57,7 +57,7 @@ cd UI && npm install && npm run dev
 
 Default prepare uses the full train set and 20 mixes per eval tier.
 
-Single-experiment prepare, step CLIs, and path tables: `[docs/STRUCTURE.md](docs/STRUCTURE.md)`.
+Single data-generation prepare, step CLIs, and path tables: `[docs/STRUCTURE.md](docs/STRUCTURE.md)`.
 
 ### Import (optional)
 

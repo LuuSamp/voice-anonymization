@@ -38,7 +38,7 @@ Paths are relative to the repo root. The landing path is the recipe scripts in t
 | Source-count train | `…/cohen_hadria_source_count_train/` (SONYC train) | `mixes_sources_train_{tier}/` | `train_pairs_sources.csv` (+ per-tier CSVs) | `voice_stems_sources_train_{tier}/` (one dir per tier) |
 | Source-count eval | `…/cohen_hadria_source_count/` (SONYC test) | `mixes_sources_{sparse,moderate,dense}/` | `eval_pairs_sources_{tier}.csv`, `eval_pairs_sources_all.csv` | `eval_voice_stems_sources_{tier}/` |
 
-SNR varies speech-vs-scene level. Source-count keeps SNR fixed (default medium) and varies interferer count. `python scripts/prepare.py` builds both experiments (default) and concatenates per-tier pair CSVs (`concat_csvs` in `scripts/_common.py`). Default mix caps: full SNR train (uncapped), 700 source-count mixes per train tier, 20 mixes per eval tier. `--max-mixes N` caps train and eval. Opt-in: `--experiment snr` or `--experiment source_count`; `--split train|eval|all`; `--skip-existing` to rerun.
+SNR varies speech-vs-scene level. Source-count keeps SNR fixed (default medium) and varies interferer count. `python scripts/prepare.py` builds both data-generation recipes (default) and concatenates per-tier pair CSVs (`concat_csvs` in `scripts/_common.py`). Default mix caps: full SNR train (uncapped), 700 source-count mixes per train tier, 20 mixes per eval tier. `--max-mixes N` caps train and eval. Opt-in: `--data-generation snr` or `--data-generation source_count`; `--split train|eval|all`; `--skip-existing` to rerun.
 
 ## Recipes
 

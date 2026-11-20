@@ -2,11 +2,8 @@ import { useEffect, useMemo, useState } from "react";
 import MixCard from "../components/MixCard";
 import CatalogFilterBar from "../components/filters/CatalogFilterBar";
 import { SharedPlayerProvider } from "../hooks/useSharedPlayer";
-import {
-  inferExperimentFromTier,
-  type TierFilterId,
-} from "../filters/catalogFilters";
-import type { CatalogItem, CatalogModel, Experiment } from "../types";
+import { resolveDataGeneration, type TierFilterId } from "../filters/catalogFilters";
+import type { CatalogItem, CatalogModel, DataGeneration } from "../types";
 import {
   axisLabel,
   errorProjectionKeys,
@@ -36,16 +33,13 @@ type Props = {
   modelFilter: string | null;
   onModelFilter: (id: string) => void;
   blurMode?: string | null;
-  experiment: Experiment;
-  onExperiment: (experiment: Experiment) => void;
-  availableExperiments: Experiment[];
+  dataGeneration: DataGeneration;
+  onDataGeneration: (dataGeneration: DataGeneration) => void;
+  availableDataGenerations: DataGeneration[];
 };
 
-function sampleExperiment(sample: DifficultySample): Experiment {
-  if (sample.experiment === "source_count" || sample.experiment === "snr") {
-    return sample.experiment;
-  }
-  return inferExperimentFromTier(sample.tier);
+function sampleDataGeneration(sample: DifficultySample): DataGeneration {
+  return resolveDataGeneration(sample);
 }
 
 function liveMeans(samples: DifficultySample[], keys: string[]): Record<string, number> {
@@ -111,9 +105,9 @@ export default function DifficultyPanel({
   modelFilter,
   onModelFilter,
   blurMode = null,
-  experiment,
-  onExperiment,
-  availableExperiments,
+  dataGeneration,
+  onDataGeneration,
+  availableDataGenerations,
 }: Props) {
   const [difficulty, setDifficulty] = useState<DifficultyCatalog | null>(null);
   const [loadError, setLoadError] = useState(false);
@@ -156,11 +150,11 @@ export default function DifficultyPanel({
 
   useEffect(() => {
     clearSelection();
-  }, [modelFilter, tierFilter, viewMode, errorProjection, experiment]);
+  }, [modelFilter, tierFilter, viewMode, errorProjection, dataGeneration]);
 
   useEffect(() => {
     setTierFilter("all");
-  }, [experiment]);
+  }, [dataGeneration]);
 
   const axisKeys = useMemo(
     () => numericAxisKeys(difficulty?.axes ?? {}),
@@ -191,11 +185,11 @@ export default function DifficultyPanel({
 
   const filtered = useMemo(() => {
     let samples = difficulty?.samples ?? [];
-    samples = samples.filter((s) => sampleExperiment(s) === experiment);
+    samples = samples.filter((s) => sampleDataGeneration(s) === dataGeneration);
     if (modelFilter) samples = samples.filter((s) => s.model === modelFilter);
     if (tierFilter !== "all") samples = samples.filter((s) => s.tier === tierFilter);
     return samples;
-  }, [difficulty, experiment, modelFilter, tierFilter]);
+  }, [difficulty, dataGeneration, modelFilter, tierFilter]);
 
   const filteredClusters = useMemo(() => {
     let clusters = difficulty?.clusters ?? [];
@@ -270,7 +264,7 @@ export default function DifficultyPanel({
   }
 
   const statusExtra = [
-    experiment === "snr" ? "SNR" : "source count",
+    dataGeneration === "snr" ? "SNR" : "source count",
     selectedSamples.length > 0 ? `${selectedSamples.length} selected` : "",
     viewMode === "error" && errorReady
       ? `error map (${activeProjection})`
@@ -278,8 +272,8 @@ export default function DifficultyPanel({
     difficulty?.cutoff_hz ? `cutoff ${difficulty.cutoff_hz} Hz` : "",
   ].filter(Boolean);
 
-  const experimentIdsForBar =
-    availableExperiments.length > 1 ? availableExperiments : undefined;
+  const dataGenerationIdsForBar =
+    availableDataGenerations.length > 1 ? availableDataGenerations : undefined;
 
   return (
     <div className="difficulty-panel">
@@ -290,9 +284,9 @@ export default function DifficultyPanel({
           onModelFilter={onModelFilter}
           tierFilter={tierFilter}
           onTierFilter={setTierFilter}
-          experiment={experiment}
-          onExperiment={onExperiment}
-          availableExperiments={experimentIdsForBar}
+          dataGeneration={dataGeneration}
+          onDataGeneration={onDataGeneration}
+          availableDataGenerations={dataGenerationIdsForBar}
           statusCount={filtered.length}
           statusNounSingular="point"
           statusNounPlural="points"

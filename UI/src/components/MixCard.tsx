@@ -33,10 +33,11 @@ function resolveStems(item: CatalogItem): Partial<Record<StemKey, StemPaths>> {
 export default function MixCard({ item }: { item: CatalogItem }) {
   const { playingId } = useSharedPlayer();
   const stems = resolveStems(item);
+  const generation = item.data_generation;
   const isSnr =
-    item.experiment === "snr" ||
-    (!item.experiment && SNR_TIERS.has(item.tier)) ||
-    (!item.experiment && SNR_TIERS.has(item.snr_tier));
+    generation === "snr" ||
+    (!generation && SNR_TIERS.has(item.tier)) ||
+    (!generation && SNR_TIERS.has(item.snr_tier));
   const tierKey = isSnr ? item.snr_tier || item.tier : item.tier;
   const tierName = TIER_LABEL[tierKey] ?? tierKey;
   const badgeText = isSnr

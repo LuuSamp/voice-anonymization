@@ -1,13 +1,13 @@
 import { useEffect, useMemo, useState } from "react";
 import CatalogFilterBar from "../components/filters/CatalogFilterBar";
 import {
-  defaultExperiment,
-  EXPERIMENT_FILTERS,
+  defaultDataGeneration,
+  DATA_GENERATION_FILTERS,
   friendlyModelLabel,
-  inferExperimentFromTier,
+  resolveDataGeneration,
   type TierFilterId,
 } from "../filters/catalogFilters";
-import type { CatalogModel, Experiment } from "../types";
+import type { CatalogModel, DataGeneration } from "../types";
 import {
   errorProjectionKeys,
   hasErrorMap,
@@ -29,17 +29,14 @@ import type {
 const CANVAS_W = 2400;
 const CANVAS_H = 1600;
 
-function sampleExperiment(sample: DifficultySample): Experiment {
-  if (sample.experiment === "source_count" || sample.experiment === "snr") {
-    return sample.experiment;
-  }
-  return inferExperimentFromTier(sample.tier);
+function sampleDataGeneration(sample: DifficultySample): DataGeneration {
+  return resolveDataGeneration(sample);
 }
 
 export default function DifficultyFullscreenPage() {
   const [difficulty, setDifficulty] = useState<DifficultyCatalog | null>(null);
   const [loadError, setLoadError] = useState(false);
-  const [experiment, setExperiment] = useState<Experiment>("source_count");
+  const [dataGeneration, setDataGeneration] = useState<DataGeneration>("source_count");
   const [modelFilter, setModelFilter] = useState<string | null>(null);
   const [tierFilter, setTierFilter] = useState<TierFilterId>("all");
   const [viewMode, setViewMode] = useState<DifficultyViewMode>("error");
@@ -71,7 +68,7 @@ export default function DifficultyFullscreenPage() {
         setMetricsY(my);
         const models = [...new Set((data.samples ?? []).map((s) => s.model))].sort();
         setModelFilter(models[0] ?? null);
-        setExperiment(defaultExperiment((data.samples ?? []).map(sampleExperiment)));
+        setDataGeneration(defaultDataGeneration((data.samples ?? []).map(sampleDataGeneration)));
       })
       .catch(() => setLoadError(true));
 
@@ -103,16 +100,16 @@ export default function DifficultyFullscreenPage() {
     [modelIds],
   );
 
-  const availableExperiments = useMemo(() => {
-    if (!difficulty) return EXPERIMENT_FILTERS.map((opt) => opt.id);
-    const present = new Set(difficulty.samples.map(sampleExperiment));
-    const ordered = EXPERIMENT_FILTERS.map((opt) => opt.id).filter((id) => present.has(id));
-    return ordered.length ? ordered : EXPERIMENT_FILTERS.map((opt) => opt.id);
+  const availableDataGenerations = useMemo(() => {
+    if (!difficulty) return DATA_GENERATION_FILTERS.map((opt) => opt.id);
+    const present = new Set(difficulty.samples.map(sampleDataGeneration));
+    const ordered = DATA_GENERATION_FILTERS.map((opt) => opt.id).filter((id) => present.has(id));
+    return ordered.length ? ordered : DATA_GENERATION_FILTERS.map((opt) => opt.id);
   }, [difficulty]);
 
   useEffect(() => {
     setTierFilter("all");
-  }, [experiment]);
+  }, [dataGeneration]);
 
   const axisKeys = useMemo(
     () => numericAxisKeys(difficulty?.axes ?? {}),
@@ -140,11 +137,11 @@ export default function DifficultyFullscreenPage() {
 
   const filtered = useMemo(() => {
     let samples = difficulty?.samples ?? [];
-    samples = samples.filter((s) => sampleExperiment(s) === experiment);
+    samples = samples.filter((s) => sampleDataGeneration(s) === dataGeneration);
     if (modelFilter) samples = samples.filter((s) => s.model === modelFilter);
     if (tierFilter !== "all") samples = samples.filter((s) => s.tier === tierFilter);
     return samples;
-  }, [difficulty, experiment, modelFilter, tierFilter]);
+  }, [difficulty, dataGeneration, modelFilter, tierFilter]);
 
   const filteredClusters = useMemo(() => {
     let clusters = difficulty?.clusters ?? [];
@@ -175,13 +172,13 @@ export default function DifficultyFullscreenPage() {
   }
 
   const statusExtra = [
-    experiment === "snr" ? "SNR" : "source count",
+    dataGeneration === "snr" ? "SNR" : "source count",
     `${CANVAS_W}×${CANVAS_H}`,
     viewMode === "error" && errorReady ? activeProjection : "",
   ].filter(Boolean);
 
-  const experimentIdsForBar =
-    availableExperiments.length > 1 ? availableExperiments : undefined;
+  const dataGenerationIdsForBar =
+    availableDataGenerations.length > 1 ? availableDataGenerations : undefined;
 
   return (
     <div className="difficulty-fs">
@@ -196,9 +193,9 @@ export default function DifficultyFullscreenPage() {
             onModelFilter={setModelFilter}
             tierFilter={tierFilter}
             onTierFilter={setTierFilter}
-            experiment={experiment}
-            onExperiment={setExperiment}
-            availableExperiments={experimentIdsForBar}
+            dataGeneration={dataGeneration}
+            onDataGeneration={setDataGeneration}
+            availableDataGenerations={dataGenerationIdsForBar}
             statusCount={filtered.length}
             statusNounSingular="point"
             statusNounPlural="points"

@@ -1,4 +1,4 @@
-export type Experiment = "source_count" | "snr";
+export type DataGeneration = "source_count" | "snr";
 
 export type SourceCountTier = "sparse" | "moderate" | "dense" | string;
 
@@ -26,7 +26,7 @@ export type CatalogModel = {
 export type CatalogItem = {
   id: string;
   model?: string;
-  experiment?: Experiment;
+  data_generation?: DataGeneration;
   tier: MixTier;
   n_interferers: number;
   snr_tier: string;

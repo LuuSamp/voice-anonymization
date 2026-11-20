@@ -23,12 +23,12 @@ SOURCE_COUNT_TRAIN_MIXES = 700
 DEFAULT_EVAL_MIXES = 20
 
 
-def resolve_experiments(experiment: str) -> tuple[str, ...]:
-    if experiment == "both":
+def resolve_data_generations(data_generation: str) -> tuple[str, ...]:
+    if data_generation == "both":
         return ("snr", "source_count")
-    if experiment in {"snr", "source_count"}:
-        return (experiment,)
-    raise ValueError(f"Unknown experiment: {experiment!r}")
+    if data_generation in {"snr", "source_count"}:
+        return (data_generation,)
+    raise ValueError(f"Unknown data generation: {data_generation!r}")
 
 
 def resolve_mix_caps(max_mixes: int | None) -> tuple[int | None, int]:
@@ -41,10 +41,10 @@ def resolve_mix_caps(max_mixes: int | None) -> tuple[int | None, int]:
 def parse_args(argv: list[str] | None = None) -> argparse.Namespace:
     p = argparse.ArgumentParser(description=__doc__)
     p.add_argument(
-        "--experiment",
+        "--data-generation",
         choices=("both", "snr", "source_count"),
         default="both",
-        help="Which recipe to run (default: both)",
+        help="Which data-generation recipe to run (default: both)",
     )
     p.add_argument(
         "--split",
@@ -363,9 +363,9 @@ def main(argv: list[str] | None = None) -> int:
     args = parse_args(argv)
     train_max, eval_max = resolve_mix_caps(args.max_mixes)
     raise_if_missing(REPO_ROOT)
-    for experiment in resolve_experiments(args.experiment):
-        print(f"==== prepare {experiment} ({args.split}) ====")
-        if experiment == "snr":
+    for data_generation in resolve_data_generations(args.data_generation):
+        print(f"==== prepare {data_generation} ({args.split}) ====")
+        if data_generation == "snr":
             prepare_snr(
                 split=args.split,
                 train_max=train_max,

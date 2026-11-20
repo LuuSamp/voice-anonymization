@@ -16,7 +16,7 @@ from _common import concat_csvs  # noqa: E402
 from check_datasets import format_missing_message, missing_datasets  # noqa: E402
 from prepare import SNR_TRAIN_MIXES, SOURCE_COUNT_TRAIN_MIXES  # noqa: E402
 from prepare import parse_args as parse_prepare_args  # noqa: E402
-from prepare import resolve_experiments, resolve_mix_caps  # noqa: E402
+from prepare import resolve_data_generations, resolve_mix_caps  # noqa: E402
 from train import parse_args as parse_train_args  # noqa: E402
 from train import resolve_train_set_ids  # noqa: E402
 
@@ -81,12 +81,12 @@ def test_missing_datasets_empty_when_markers_exist(tmp_path: Path) -> None:
     assert missing_datasets(tmp_path) == []
 
 
-def test_prepare_defaults_to_both_experiments() -> None:
+def test_prepare_defaults_to_both_data_generations() -> None:
     args = parse_prepare_args([])
-    assert args.experiment == "both"
+    assert args.data_generation == "both"
     assert args.split == "all"
     assert args.max_mixes is None
-    assert resolve_experiments(args.experiment) == ("snr", "source_count")
+    assert resolve_data_generations(args.data_generation) == ("snr", "source_count")
 
 
 def test_resolve_mix_caps_unset_is_full_train_and_20_eval() -> None:
@@ -102,9 +102,9 @@ def test_default_train_mix_caps() -> None:
     assert SOURCE_COUNT_TRAIN_MIXES == 700
 
 
-def test_prepare_experiment_snr_is_opt_in() -> None:
-    args = parse_prepare_args(["--experiment", "snr"])
-    assert resolve_experiments(args.experiment) == ("snr",)
+def test_prepare_data_generation_snr_is_opt_in() -> None:
+    args = parse_prepare_args(["--data-generation", "snr"])
+    assert resolve_data_generations(args.data_generation) == ("snr",)
 
 
 def test_train_defaults_to_all_named_sets() -> None:

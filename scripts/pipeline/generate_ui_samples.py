@@ -36,7 +36,7 @@ from src.data_preparation.scaper_source_count import SOURCE_COUNT_TIERS
 from src.data_preparation.soundbank.sonyc import SonycPresenceIndex
 from src.source_separation.registry import DEFAULT_MODELS, load_models_registry
 
-ExperimentName = str  # "source_count" | "snr"
+DataGenerationName = str  # "source_count" | "snr"
 
 SC_TIER_ORDER = ("sparse", "moderate", "dense")
 SNR_TIER_ORDER = ("low", "medium", "high")
@@ -76,7 +76,7 @@ PAIRS_SNR = REPO_ROOT / "data" / "processed" / "unet" / "eval_pairs_all.csv"
 def parse_args(argv: list[str] | None = None) -> argparse.Namespace:
     p = argparse.ArgumentParser(description=__doc__)
     p.add_argument(
-        "--experiment",
+        "--data-generation",
         choices=("source_count", "snr", "both"),
         default="both",
         help="Which eval set(s) to export into the catalog (default: both)",
@@ -111,7 +111,7 @@ def parse_args(argv: list[str] | None = None) -> argparse.Namespace:
         "--max-per-tier",
         type=int,
         default=20,
-        help="Number of mixes to anonymize from each tier (per experiment; default: 20)",
+        help="Number of mixes to anonymize from each tier (per data generation; default: 20)",
     )
     p.add_argument(
         "--manifest",
@@ -119,7 +119,7 @@ def parse_args(argv: list[str] | None = None) -> argparse.Namespace:
         action="append",
         dest="manifests",
         help=(
-            "Mix manifest CSV (repeatable). Defaults depend on --experiment: "
+            "Mix manifest CSV (repeatable). Defaults depend on --data-generation: "
             "source-count sparse/moderate/dense and/or SNR low/medium/high."
         ),
     )
@@ -182,7 +182,7 @@ def _load_csv(path: Path) -> list[dict[str, str]]:
         return list(csv.DictReader(f))
 
 
-def _infer_experiment_from_tier(tier: str) -> ExperimentName:
+def _infer_data_generation_from_tier(tier: str) -> DataGenerationName:
     if tier in SNR_TIER_NAMES:
         return "snr"
     return "source_count"
@@ -211,8 +211,8 @@ def _parse_snr_tier(row: dict[str, str]) -> str | None:
     return None
 
 
-def _parse_row_tier(row: dict[str, str], experiment: ExperimentName) -> str | None:
-    if experiment == "snr":
+def _parse_row_tier(row: dict[str, str], data_generation: DataGenerationName) -> str | None:
+    if data_generation == "snr":
         return _parse_snr_tier(row)
     return _parse_source_count_tier(row)
 
@@ -229,20 +229,20 @@ def _snr_tier_from_manifest_path(path: Path) -> str | None:
     return None
 
 
-def _default_manifests_for_experiment(experiment: str) -> list[tuple[ExperimentName, Path]]:
-    out: list[tuple[ExperimentName, Path]] = []
-    if experiment in ("source_count", "both"):
+def _default_manifests_for_data_generation(data_generation: str) -> list[tuple[DataGenerationName, Path]]:
+    out: list[tuple[DataGenerationName, Path]] = []
+    if data_generation in ("source_count", "both"):
         out.extend(("source_count", path) for path in DEFAULT_SC_MANIFESTS)
-    if experiment in ("snr", "both"):
+    if data_generation in ("snr", "both"):
         out.extend(("snr", path) for path in DEFAULT_SNR_MANIFESTS)
     return out
 
 
-def _pairs_for_experiment(experiment: str) -> list[Path]:
+def _pairs_for_data_generation(data_generation: str) -> list[Path]:
     paths: list[Path] = []
-    if experiment in ("source_count", "both"):
+    if data_generation in ("source_count", "both"):
         paths.append(PAIRS_SC)
-    if experiment in ("snr", "both"):
+    if data_generation in ("snr", "both"):
         paths.append(PAIRS_SNR)
     return paths
 
@@ -291,16 +291,16 @@ def _relink(src: Path, dst: Path) -> None:
 
 
 def _load_manifests(
-    entries: list[tuple[ExperimentName, Path]],
-) -> list[tuple[ExperimentName, Path]]:
+    entries: list[tuple[DataGenerationName, Path]],
+) -> list[tuple[DataGenerationName, Path]]:
     missing = [(exp, path) for exp, path in entries if not path.is_file()]
     found = [(exp, path) for exp, path in entries if path.is_file()]
     if not found:
         hints: list[str] = []
-        experiments = {exp for exp, _ in entries}
-        if "source_count" in experiments:
+        data_generations = {exp for exp, _ in entries}
+        if "source_count" in data_generations:
             hints.extend(GENERATE_HINT_SC.format(tier=tier) for tier in SC_TIER_ORDER)
-        if "snr" in experiments:
+        if "snr" in data_generations:
             hints.extend(GENERATE_HINT_SNR.format(tier=tier) for tier in SNR_TIER_ORDER)
         examples = "\n  ".join(hints) if hints else "(no default manifests)"
         missing_list = "\n  ".join(str(path) for _, path in missing)
@@ -316,16 +316,16 @@ def _load_manifests(
 
 def _annotate_rows(
     path: Path,
-    experiment: ExperimentName,
+    data_generation: DataGenerationName,
     rows: list[dict[str, str]],
 ) -> list[dict[str, str]]:
-    """Attach experiment (+ snr_tier from path when missing) to each row."""
-    path_snr = _snr_tier_from_manifest_path(path) if experiment == "snr" else None
+    """Attach data_generation (+ snr_tier from path when missing) to each row."""
+    path_snr = _snr_tier_from_manifest_path(path) if data_generation == "snr" else None
     annotated: list[dict[str, str]] = []
     for row in rows:
         copy = dict(row)
-        copy["_experiment"] = experiment
-        if experiment == "snr" and not (copy.get("snr_tier") or "").strip() and path_snr:
+        copy["_data_generation"] = data_generation
+        if data_generation == "snr" and not (copy.get("snr_tier") or "").strip() and path_snr:
             copy["snr_tier"] = path_snr
         annotated.append(copy)
     return annotated
@@ -337,17 +337,17 @@ def _sample_rows(
 ) -> list[dict[str, str]]:
     grouped: dict[tuple[str, str], list[dict[str, str]]] = defaultdict(list)
     for row in rows:
-        experiment = (row.get("_experiment") or "source_count").strip()
-        tier = _parse_row_tier(row, experiment)
+        data_generation = (row.get("_data_generation") or "source_count").strip()
+        tier = _parse_row_tier(row, data_generation)
         if not tier:
             continue
-        grouped[(experiment, tier)].append(row)
+        grouped[(data_generation, tier)].append(row)
 
     order: list[tuple[str, str]] = []
-    for experiment in ("source_count", "snr"):
-        tiers = SC_TIER_ORDER if experiment == "source_count" else SNR_TIER_ORDER
+    for data_generation in ("source_count", "snr"):
+        tiers = SC_TIER_ORDER if data_generation == "source_count" else SNR_TIER_ORDER
         for tier in tiers:
-            order.append((experiment, tier))
+            order.append((data_generation, tier))
 
     sampled: list[dict[str, str]] = []
     seen: set[tuple[str, str]] = set()
@@ -631,11 +631,11 @@ def _build_item(
     model_id: str,
     clip_id: str,
     tier: str,
-    experiment: ExperimentName,
+    data_generation: DataGenerationName,
     row: dict[str, str],
     index: SonycPresenceIndex,
 ) -> dict:
-    if experiment == "snr":
+    if data_generation == "snr":
         n_interferers_val: int | str = 0
     else:
         n_interferers = row.get("n_interferers")
@@ -645,7 +645,7 @@ def _build_item(
             n_interferers_val = n_interferers or 0
 
     snr_tier = (row.get("snr_tier") or "").strip()
-    if experiment == "snr" and not snr_tier:
+    if data_generation == "snr" and not snr_tier:
         snr_tier = tier
 
     background_raw = row.get("background_source") or ""
@@ -654,7 +654,7 @@ def _build_item(
     return {
         "id": clip_id,
         "model": model_id,
-        "experiment": experiment,
+        "data_generation": data_generation,
         "tier": tier,
         "n_interferers": n_interferers_val,
         "snr_tier": snr_tier,
@@ -669,22 +669,22 @@ def _build_item(
 def main(argv: list[str] | None = None) -> int:
     args = parse_args(argv)
     if args.manifests:
-        # Explicit manifests: infer experiment from path/contents (default source_count).
-        manifest_entries: list[tuple[ExperimentName, Path]] = []
+        # Explicit manifests: infer data generation from path/contents (default source_count).
+        manifest_entries: list[tuple[DataGenerationName, Path]] = []
         for path in args.manifests:
-            exp: ExperimentName = "snr" if _snr_tier_from_manifest_path(path) else "source_count"
-            if args.experiment == "snr":
-                exp = "snr"
-            elif args.experiment == "source_count":
-                exp = "source_count"
-            manifest_entries.append((exp, path))
+            gen: DataGenerationName = "snr" if _snr_tier_from_manifest_path(path) else "source_count"
+            if args.data_generation == "snr":
+                gen = "snr"
+            elif args.data_generation == "source_count":
+                gen = "source_count"
+            manifest_entries.append((gen, path))
     else:
-        manifest_entries = _default_manifests_for_experiment(args.experiment)
+        manifest_entries = _default_manifests_for_data_generation(args.data_generation)
 
     manifests = _load_manifests(manifest_entries)
     rows: list[dict[str, str]] = []
-    for experiment, path in manifests:
-        rows.extend(_annotate_rows(path, experiment, _load_csv(path)))
+    for data_generation, path in manifests:
+        rows.extend(_annotate_rows(path, data_generation, _load_csv(path)))
     selected = _sample_rows(rows, args.max_per_tier)
     if not selected:
         raise SystemExit(
@@ -700,8 +700,8 @@ def main(argv: list[str] | None = None) -> int:
     stats = {"migrated": migrated, "skipped": 0, "separated": 0, "specs_filled": 0}
     row_by_clip: dict[str, dict[str, str]] = {}
     for row in selected:
-        experiment = (row.get("_experiment") or "source_count").strip()
-        tier = _parse_row_tier(row, experiment) or "unknown"
+        data_generation = (row.get("_data_generation") or "source_count").strip()
+        tier = _parse_row_tier(row, data_generation) or "unknown"
         row_by_clip[_clip_id(tier, row)] = row
 
     for meta in export_models:
@@ -710,8 +710,8 @@ def main(argv: list[str] | None = None) -> int:
         load_mono = None
         sf = None
         for i, row in enumerate(selected, start=1):
-            experiment = (row.get("_experiment") or "source_count").strip()
-            tier = _parse_row_tier(row, experiment) or "unknown"
+            data_generation = (row.get("_data_generation") or "source_count").strip()
+            tier = _parse_row_tier(row, data_generation) or "unknown"
             clip_id = _clip_id(tier, row)
             mix_path = _resolve_wav(row["mix_wav"])
             if not mix_path.is_file():
@@ -787,22 +787,22 @@ def main(argv: list[str] | None = None) -> int:
                 continue
             row = row_by_clip.get(clip_id)
             if row is None:
-                # Still include if we can infer tier/experiment from clip id.
+                # Still include if we can infer tier/data generation from clip id.
                 tier = clip_id.split("_", 1)[0] if "_" in clip_id else "unknown"
-                experiment = _infer_experiment_from_tier(tier)
+                data_generation = _infer_data_generation_from_tier(tier)
                 row = {
-                    "_experiment": experiment,
-                    "source_count_tier": tier if experiment == "source_count" else "",
+                    "_data_generation": data_generation,
+                    "source_count_tier": tier if data_generation == "source_count" else "",
                     "n_interferers": str(SOURCE_COUNT_TIERS.get(tier, 0)),
-                    "snr_tier": tier if experiment == "snr" else "",
+                    "snr_tier": tier if data_generation == "snr" else "",
                     "background_source": "",
                     "interferer_sources": "",
                 }
-            experiment = (row.get("_experiment") or "").strip() or _infer_experiment_from_tier(
+            data_generation = (row.get("_data_generation") or "").strip() or _infer_data_generation_from_tier(
                 clip_id.split("_", 1)[0] if "_" in clip_id else "unknown"
             )
             tier = (
-                _parse_row_tier(row, experiment)
+                _parse_row_tier(row, data_generation)
                 or (clip_id.split("_", 1)[0] if "_" in clip_id else "unknown")
             )
             items.append(
@@ -810,7 +810,7 @@ def main(argv: list[str] | None = None) -> int:
                     model_id=model_id,
                     clip_id=clip_id,
                     tier=tier,
-                    experiment=experiment,
+                    data_generation=data_generation,
                     row=row,
                     index=index,
                 )
@@ -831,7 +831,7 @@ def main(argv: list[str] | None = None) -> int:
                 if spec_src.is_file():
                     _relink(spec_src, public_dir / spec_name)
 
-    exp_rank = {"source_count": 0, "snr": 1}
+    gen_rank = {"source_count": 0, "snr": 1}
 
     def _tier_rank(tier: str) -> int:
         if tier in ALL_TIER_ORDER:
@@ -841,7 +841,7 @@ def main(argv: list[str] | None = None) -> int:
     items.sort(
         key=lambda item: (
             item.get("model") or "",
-            exp_rank.get(item.get("experiment") or "", 9),
+            gen_rank.get(item.get("data_generation") or "", 9),
             _tier_rank(item["tier"]),
             int(item["n_interferers"]) if isinstance(item["n_interferers"], int) else 0,
             item["id"],
@@ -881,7 +881,7 @@ def main(argv: list[str] | None = None) -> int:
             sys.path.insert(0, str(eval_dir))
         from export_difficulty_catalog import export_difficulty
 
-        pairs_paths = _pairs_for_experiment(args.experiment)
+        pairs_paths = _pairs_for_data_generation(args.data_generation)
         export_difficulty(
             catalog_path=catalog_path,
             pairs_path=pairs_paths,
