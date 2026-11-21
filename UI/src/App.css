@@ -6,12 +6,16 @@
   --text: #e8ecf4;
   --muted: #9aa3b5;
   --accent: #7eb6ff;
-  --sparse: #67a9cf;
-  --moderate: #f7f7f7;
-  --dense: #ef8a62;
-  --snr-low: #c44e52;
-  --snr-medium: #e8b86d;
-  --snr-high: #5aa469;
+  /* Shared difficulty-tier palette (source-count + SNR maps/badges). */
+  --tier-stop-1: #67a9cf;
+  --tier-stop-2: #f7f7f7;
+  --tier-stop-3: #ef8a62;
+  --sparse: var(--tier-stop-1);
+  --moderate: var(--tier-stop-2);
+  --dense: var(--tier-stop-3);
+  --snr-low: var(--tier-stop-1);
+  --snr-medium: var(--tier-stop-2);
+  --snr-high: var(--tier-stop-3);
   font-family: "IBM Plex Sans", "Segoe UI", sans-serif;
 }
 

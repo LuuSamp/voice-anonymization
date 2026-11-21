@@ -25,6 +25,34 @@ export const SNR_TIER_FILTERS: TierFilterOption[] = [
   { id: "high", label: "High" },
 ];
 
+/**
+ * Shared three-stop palette for both data-generation axes (maps + badges).
+ * Order aligns filter rows: sparse/low → moderate/medium → dense/high.
+ */
+export const TIER_PALETTE = {
+  stop1: "#67a9cf",
+  stop2: "#f7f7f7",
+  stop3: "#ef8a62",
+} as const;
+
+export const TIER_COLORS: Record<string, string> = {
+  sparse: TIER_PALETTE.stop1,
+  moderate: TIER_PALETTE.stop2,
+  dense: TIER_PALETTE.stop3,
+  low: TIER_PALETTE.stop1,
+  medium: TIER_PALETTE.stop2,
+  high: TIER_PALETTE.stop3,
+};
+
+export const TIER_LEGEND: { id: string; label: string }[] = [
+  { id: "sparse", label: "Sparse" },
+  { id: "moderate", label: "Moderate" },
+  { id: "dense", label: "Dense" },
+  { id: "low", label: "Low" },
+  { id: "medium", label: "Medium" },
+  { id: "high", label: "High" },
+];
+
 export function tierFiltersFor(
   dataGeneration: DataGeneration = "source_count",
 ): TierFilterOption[] {

@@ -1,26 +1,9 @@
 import { useMemo, useRef, useState } from "react";
 import type { PointerEvent as ReactPointerEvent } from "react";
+import { TIER_COLORS, TIER_LEGEND } from "../filters/catalogFilters";
 import type { DifficultyCluster, DifficultySample } from "./types";
 import { axisLabel } from "./axes";
 import type { AxisSpec } from "./types";
-
-const TIER_COLOR: Record<string, string> = {
-  sparse: "#67a9cf",
-  moderate: "#f7f7f7",
-  dense: "#ef8a62",
-  low: "#c44e52",
-  medium: "#e8b86d",
-  high: "#5aa469",
-};
-
-const TIER_LEGEND: { id: string; label: string }[] = [
-  { id: "sparse", label: "Sparse" },
-  { id: "moderate", label: "Moderate" },
-  { id: "dense", label: "Dense" },
-  { id: "low", label: "Low" },
-  { id: "medium", label: "Medium" },
-  { id: "high", label: "High" },
-];
 
 /** Sequential: low SDR / hard → high SDR / easy (blue–orange; deuteranopia-safe). */
 const SDR_STOPS: [number, string][] = [
@@ -237,7 +220,7 @@ export default function ScatterPlot({
 
   const pointFill = (p: Point): string => {
     if (!continuous || p.colorValue == null) {
-      return TIER_COLOR[p.sample.tier] ?? "#9aa3b5";
+      return TIER_COLORS[p.sample.tier] ?? "#9aa3b5";
     }
     const t = (p.colorValue - cMin) / (cMax - cMin || 1);
     return continuousColor(t);
@@ -453,7 +436,7 @@ export default function ScatterPlot({
               cy={sy(y)}
               r={14}
               className="scatter-centroid"
-              style={{ stroke: TIER_COLOR[cluster.id] ?? "#7eb6ff" }}
+              style={{ stroke: TIER_COLORS[cluster.id] ?? "#7eb6ff" }}
             />
             <text
               x={sx(x)}
@@ -587,7 +570,7 @@ export default function ScatterPlot({
                     cy={y}
                     r={6}
                     className="scatter-point"
-                    style={{ fill: TIER_COLOR[item.id] ?? "#9aa3b5" }}
+                    style={{ fill: TIER_COLORS[item.id] ?? "#9aa3b5" }}
                   />
                   <text
                     x={legendX + 22}
