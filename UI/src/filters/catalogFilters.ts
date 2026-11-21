@@ -7,8 +7,8 @@ export type TierFilterId = "all" | string;
 export type TierFilterOption = { id: TierFilterId; label: string };
 
 export const DATA_GENERATION_FILTERS: { id: DataGeneration; label: string }[] = [
-  { id: "source_count", label: "Source count" },
   { id: "snr", label: "SNR" },
+  { id: "source_count", label: "Source count" },
 ];
 
 export const SOURCE_COUNT_TIER_FILTERS: TierFilterOption[] = [
@@ -54,21 +54,21 @@ export const TIER_LEGEND: { id: string; label: string }[] = [
 ];
 
 export function tierFiltersFor(
-  dataGeneration: DataGeneration = "source_count",
+  dataGeneration: DataGeneration = "snr",
 ): TierFilterOption[] {
-  return dataGeneration === "snr" ? SNR_TIER_FILTERS : SOURCE_COUNT_TIER_FILTERS;
+  return dataGeneration === "source_count" ? SOURCE_COUNT_TIER_FILTERS : SNR_TIER_FILTERS;
 }
 
-/** Prefer source_count when present; else first available; else source_count. */
+/** Prefer snr when present; else first available; else snr. */
 export function defaultDataGeneration(
   values: Iterable<DataGeneration | undefined | null>,
 ): DataGeneration {
   const present = new Set(
-    [...values].filter((v): v is DataGeneration => v === "source_count" || v === "snr"),
+    [...values].filter((v): v is DataGeneration => v === "snr" || v === "source_count"),
   );
-  if (present.has("source_count")) return "source_count";
   if (present.has("snr")) return "snr";
-  return "source_count";
+  if (present.has("source_count")) return "source_count";
+  return "snr";
 }
 
 export function inferDataGenerationFromTier(tier: string): DataGeneration {
