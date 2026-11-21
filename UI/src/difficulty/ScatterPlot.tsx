@@ -2,7 +2,7 @@ import { useMemo, useRef, useState } from "react";
 import type { PointerEvent as ReactPointerEvent } from "react";
 import { TIER_COLORS, TIER_LEGEND } from "../filters/catalogFilters";
 import type { DifficultyCluster, DifficultySample } from "./types";
-import { axisLabel } from "./axes";
+import { axisLabel, extent } from "./axes";
 import type { AxisSpec } from "./types";
 
 /** Sequential: low SDR / hard → high SDR / easy (blue–orange; deuteranopia-safe). */
@@ -47,19 +47,12 @@ type Props = {
   fixedPixelSize?: boolean;
   /** Rubber-band multi-select (default true). */
   enableMarquee?: boolean;
+  /**
+   * Fixed [min, max] domains keyed by feature (typically global metric ranges).
+   * When present for xKey/yKey, overrides extent of visible points.
+   */
+  fixedDomains?: Record<string, [number, number]>;
 };
-
-function extent(values: number[], padRatio = 0.08): [number, number] {
-  if (!values.length) return [0, 1];
-  let lo = Math.min(...values);
-  let hi = Math.max(...values);
-  if (lo === hi) {
-    lo -= 1;
-    hi += 1;
-  }
-  const pad = (hi - lo) * padRatio;
-  return [lo - pad, hi + pad];
-}
 
 function formatTick(v: number): string {
   const abs = Math.abs(v);
@@ -133,6 +126,7 @@ export default function ScatterPlot({
   activePointRadius = 7,
   fixedPixelSize = false,
   enableMarquee = true,
+  fixedDomains,
 }: Props) {
   const [hoverId, setHoverId] = useState<string | null>(null);
   const [marquee, setMarquee] = useState<Marquee | null>(null);
@@ -164,8 +158,16 @@ export default function ScatterPlot({
     return out;
   }, [samples, xKey, yKey, colorKey, continuous]);
 
-  const [xMin, xMax] = useMemo(() => extent(points.map((p) => p.x)), [points]);
-  const [yMin, yMax] = useMemo(() => extent(points.map((p) => p.y)), [points]);
+  const [xMin, xMax] = useMemo(() => {
+    const fixed = fixedDomains?.[xKey];
+    if (fixed) return fixed;
+    return extent(points.map((p) => p.x));
+  }, [points, xKey, fixedDomains]);
+  const [yMin, yMax] = useMemo(() => {
+    const fixed = fixedDomains?.[yKey];
+    if (fixed) return fixed;
+    return extent(points.map((p) => p.y));
+  }, [points, yKey, fixedDomains]);
   const [cMin, cMax] = useMemo(() => {
     const vals = points.map((p) => p.colorValue).filter((v): v is number => v != null);
     if (!vals.length) return [0, 1] as [number, number];

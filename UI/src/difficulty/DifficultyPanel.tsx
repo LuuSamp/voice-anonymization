@@ -10,6 +10,7 @@ import {
   hasErrorMap,
   hasUmapMap,
   metricAxisKeys,
+  metricDomains,
   numericAxisKeys,
   resolveDefaults,
 } from "./axes";
@@ -164,6 +165,11 @@ export default function DifficultyPanel({
   const metricsKeys = useMemo(
     () => metricAxisKeys(difficulty?.axes ?? {}),
     [difficulty],
+  );
+
+  const fixedDomains = useMemo(
+    () => metricDomains(difficulty?.samples ?? [], metricsKeys),
+    [difficulty, metricsKeys],
   );
 
   const errorReady = hasErrorMap(difficulty);
@@ -328,6 +334,7 @@ export default function DifficultyPanel({
               colorKey={colorKey}
               showCentroids={viewMode === "metrics" || !errorReady}
               showColorLegend={viewMode === "error" && errorReady}
+              fixedDomains={fixedDomains}
             />
             <div className="metrics-strip" aria-label="Filter means">
               {Object.entries(stripMeans)

@@ -13,6 +13,7 @@ import {
   hasErrorMap,
   hasUmapMap,
   metricAxisKeys,
+  metricDomains,
   numericAxisKeys,
   resolveDefaults,
 } from "./axes";
@@ -118,6 +119,10 @@ export default function DifficultyFullscreenPage() {
   const metricsKeys = useMemo(
     () => metricAxisKeys(difficulty?.axes ?? {}),
     [difficulty],
+  );
+  const fixedDomains = useMemo(
+    () => metricDomains(difficulty?.samples ?? [], metricsKeys),
+    [difficulty, metricsKeys],
   );
   const errorReady = hasErrorMap(difficulty);
   const umap8Ready = hasUmapMap(difficulty, "umap8");
@@ -244,6 +249,7 @@ export default function DifficultyFullscreenPage() {
           pointRadius={7}
           activePointRadius={10}
           fixedPixelSize
+          fixedDomains={fixedDomains}
         />
       </div>
     </div>

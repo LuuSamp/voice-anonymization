@@ -2,6 +2,7 @@ import type {
   AxisSpec,
   DifficultyCatalog,
   DifficultyDefaults,
+  DifficultySample,
   ErrorProjection,
 } from "./types";
 
@@ -14,6 +15,39 @@ const EMBEDDING_AXIS_KEYS = new Set([
   "umap15_x",
   "umap15_y",
 ]);
+
+/** Padded [min, max] for axis domains (degenerate values expand by ±1). */
+export function extent(values: number[], padRatio = 0.08): [number, number] {
+  if (!values.length) return [0, 1];
+  let lo = Math.min(...values);
+  let hi = Math.max(...values);
+  if (lo === hi) {
+    lo -= 1;
+    hi += 1;
+  }
+  const pad = (hi - lo) * padRatio;
+  return [lo - pad, hi + pad];
+}
+
+/**
+ * Global metric domains over the full catalog (all models / tiers / generations).
+ * Embedding keys are not included — callers only pass metric keys.
+ */
+export function metricDomains(
+  samples: DifficultySample[],
+  metricKeys: string[],
+): Record<string, [number, number]> {
+  const out: Record<string, [number, number]> = {};
+  for (const key of metricKeys) {
+    const vals: number[] = [];
+    for (const sample of samples) {
+      const v = sample.features[key];
+      if (typeof v === "number" && !Number.isNaN(v)) vals.push(v);
+    }
+    if (vals.length) out[key] = extent(vals);
+  }
+  return out;
+}
 
 export function numericAxisKeys(axes: Record<string, AxisSpec>): string[] {
   return Object.keys(axes).sort((a, b) => a.localeCompare(b));
