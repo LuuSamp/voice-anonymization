@@ -1,10 +1,8 @@
-import { useCallback, useEffect, useMemo, useRef, useState } from "react";
-import MixCard from "../components/MixCard";
+import { useCallback, useEffect, useMemo, useRef, useState, type ReactNode } from "react";
 import CatalogFilterBar from "../components/filters/CatalogFilterBar";
 import { resolveDataGeneration, type TierFilterId } from "../filters/catalogFilters";
 import type { CatalogItem, CatalogModel, DataGeneration } from "../types";
 import {
-  axisLabel,
   errorProjectionKeys,
   hasErrorMap,
   hasUmapMap,
@@ -15,6 +13,8 @@ import {
 } from "./axes";
 import DifficultyViewControls from "./DifficultyViewControls";
 import ScatterPlot from "./ScatterPlot";
+import SelectionStatsPanel from "./SelectionStatsPanel";
+import SpectrogramGallery from "./SpectrogramGallery";
 import type {
   AxisSpec,
   DifficultyCatalog,
@@ -25,10 +25,35 @@ import type {
 
 const EXPORT_COMMAND = `python scripts/evaluation/export_difficulty_catalog.py`;
 
-const LASSO_MEAN_KEYS = ["voice_sdr", "voice_sir", "voice_sar"];
-const SPLIT_DEFAULT = 48;
+const SPLIT_DEFAULT = 58;
 const SPLIT_MIN = 32;
 const SPLIT_MAX = 70;
+
+const TIER_LABEL: Record<string, string> = {
+  sparse: "Sparse",
+  moderate: "Moderate",
+  dense: "Dense",
+  low: "Low",
+  medium: "Medium",
+  high: "High",
+};
+
+export type DifficultyViewChrome = {
+  errorReady: boolean;
+  umap8Ready: boolean;
+  umap15Ready: boolean;
+  viewMode: DifficultyViewMode;
+  onViewMode: (mode: DifficultyViewMode) => void;
+  activeProjection: ErrorProjection;
+  onErrorProjection: (projection: ErrorProjection) => void;
+  metricsX: string;
+  metricsY: string;
+  onMetricsX: (key: string) => void;
+  onMetricsY: (key: string) => void;
+  metricsKeys: string[];
+  axisKeys: string[];
+  axes: Record<string, AxisSpec>;
+};
 
 type Props = {
   catalogItems: CatalogItem[];
@@ -41,57 +66,20 @@ type Props = {
   availableDataGenerations: DataGeneration[];
   tierFilter?: TierFilterId;
   onTierFilter?: (id: TierFilterId) => void;
-  /** When true, catalog filters live in the shell filter row. */
+  /** When true, catalog filters + view chrome live in the shell filter row. */
   hideCatalogFilters?: boolean;
+  /** Shell status line (point count / extras). */
+  onStatusChange?: (info: { count: number; extra: string[] }) => void;
+  /** Shell trailing View/Proj controls. */
+  onViewChromeChange?: (chrome: DifficultyViewChrome | null) => void;
 };
 
 function sampleDataGeneration(sample: DifficultySample): DataGeneration {
   return resolveDataGeneration(sample);
 }
 
-function liveMeans(samples: DifficultySample[], keys: string[]): Record<string, number> {
-  const out: Record<string, number> = {};
-  for (const key of keys) {
-    const vals = samples
-      .map((s) => s.features[key])
-      .filter((v): v is number => typeof v === "number" && !Number.isNaN(v));
-    if (vals.length) out[key] = vals.reduce((a, b) => a + b, 0) / vals.length;
-  }
-  return out;
-}
-
 function sampleKey(sample: DifficultySample): string {
   return `${sample.model}:${sample.id}`;
-}
-
-function LassoMeanRow({
-  label,
-  count,
-  means,
-  axes,
-}: {
-  label: string;
-  count: number;
-  means: Record<string, number>;
-  axes: Record<string, AxisSpec>;
-}) {
-  return (
-    <div className="lasso-means-row" aria-label={`${label} means`}>
-      <span className="lasso-means-label">{label}</span>
-      <div className="metric-chip">
-        <span className="metric-key">n</span>
-        <span className="metric-val">{count}</span>
-      </div>
-      {count > 0
-        ? LASSO_MEAN_KEYS.filter((key) => typeof means[key] === "number").map((key) => (
-            <div key={key} className="metric-chip">
-              <span className="metric-key">{axisLabel(axes, key)}</span>
-              <span className="metric-val">{means[key].toFixed(1)}</span>
-            </div>
-          ))
-        : null}
-    </div>
-  );
 }
 
 function findCatalogItem(
@@ -106,6 +94,10 @@ function findCatalogItem(
   );
 }
 
+function tierLabel(tier: string): string {
+  return TIER_LABEL[tier] ?? tier;
+}
+
 export default function DifficultyPanel({
   catalogItems,
   models,
@@ -118,6 +110,8 @@ export default function DifficultyPanel({
   tierFilter: tierFilterProp,
   onTierFilter,
   hideCatalogFilters = false,
+  onStatusChange,
+  onViewChromeChange,
 }: Props) {
   const [difficulty, setDifficulty] = useState<DifficultyCatalog | null>(null);
   const [loadError, setLoadError] = useState(false);
@@ -128,6 +122,7 @@ export default function DifficultyPanel({
   const [metricsY, setMetricsY] = useState("band_sdr_gap");
   const [selectedSamples, setSelectedSamples] = useState<DifficultySample[]>([]);
   const [focused, setFocused] = useState<DifficultySample | null>(null);
+  const [refB, setRefB] = useState<DifficultySample | null>(null);
   const [splitPct, setSplitPct] = useState(SPLIT_DEFAULT);
 
   const splitContainerRef = useRef<HTMLDivElement>(null);
@@ -146,8 +141,8 @@ export default function DifficultyPanel({
         setDifficulty(data);
         const keys = numericAxisKeys(data.axes ?? {});
         const defaults = resolveDefaults(data, keys);
-        const errorReady = hasErrorMap(data);
-        setViewMode(errorReady ? "error" : "metrics");
+        const ready = hasErrorMap(data);
+        setViewMode(ready ? "error" : "metrics");
         setErrorProjection("pca");
         const metricKeys = metricAxisKeys(data.axes ?? {});
         const mx = metricKeys.includes("voice_sdr") ? "voice_sdr" : defaults.x;
@@ -160,14 +155,14 @@ export default function DifficultyPanel({
       .catch(() => setLoadError(true));
   }, []);
 
-  const clearSelection = () => {
+  const clearSelection = useCallback(() => {
     setSelectedSamples([]);
     setFocused(null);
-  };
+  }, []);
 
   useEffect(() => {
     clearSelection();
-  }, [modelFilter, tierFilter, viewMode, errorProjection, dataGeneration]);
+  }, [modelFilter, tierFilter, viewMode, errorProjection, dataGeneration, clearSelection]);
 
   useEffect(() => {
     if (!onTierFilter) setTierFilterLocal("all");
@@ -221,7 +216,6 @@ export default function DifficultyPanel({
   const { x: errX, y: errY } = errorProjectionKeys(activeProjection);
   const plotX = viewMode === "error" && errorReady ? errX : metricsX;
   const plotY = viewMode === "error" && errorReady ? errY : metricsY;
-  /** Error map: tier is categorical (SDR color was a weak / messy signal on residual projections). */
   const colorKey = "tier";
 
   const filtered = useMemo(() => {
@@ -241,11 +235,6 @@ export default function DifficultyPanel({
     return clusters;
   }, [difficulty, filtered, modelFilter, tierFilter]);
 
-  const stripMeans = useMemo(() => {
-    if (filteredClusters.length === 1) return filteredClusters[0].means;
-    return liveMeans(filtered, [plotX, plotY, "voice_sdr", "voice_sir", "voice_sdr_low", "voice_sdr_high"]);
-  }, [filtered, filteredClusters, plotX, plotY]);
-
   const selectedIds = useMemo(
     () => new Set(selectedSamples.map(sampleKey)),
     [selectedSamples],
@@ -256,35 +245,85 @@ export default function DifficultyPanel({
     return filtered.filter((sample) => !selectedIds.has(sampleKey(sample)));
   }, [filtered, selectedIds, selectedSamples.length]);
 
-  const selectionMeans = useMemo(
-    () => liveMeans(selectedSamples, LASSO_MEAN_KEYS),
-    [selectedSamples],
-  );
-
-  const restMeans = useMemo(
-    () => liveMeans(restSamples, LASSO_MEAN_KEYS),
-    [restSamples],
-  );
-
   const focusedId = focused ? sampleKey(focused) : null;
 
-  const focusedItem = useMemo(() => {
-    if (!focused) return null;
-    return findCatalogItem(catalogItems, focused, modelFilter);
-  }, [catalogItems, focused, modelFilter]);
+  const findItem = useCallback(
+    (sample: DifficultySample) => findCatalogItem(catalogItems, sample, modelFilter),
+    [catalogItems, modelFilter],
+  );
 
-  const gallerySamples = useMemo(() => {
-    if (selectedSamples.length) return selectedSamples;
-    if (focused) return [focused];
-    return [];
-  }, [selectedSamples, focused]);
+  const statusExtra = useMemo(
+    () =>
+      [
+        dataGeneration === "snr" ? "SNR" : "source count",
+        selectedSamples.length > 0 ? `${selectedSamples.length} selected` : "",
+        viewMode === "error" && errorReady
+          ? `error map (${activeProjection})`
+          : "metrics",
+        difficulty?.cutoff_hz ? `cutoff ${difficulty.cutoff_hz} Hz` : "",
+      ].filter(Boolean),
+    [
+      dataGeneration,
+      selectedSamples.length,
+      viewMode,
+      errorReady,
+      activeProjection,
+      difficulty?.cutoff_hz,
+    ],
+  );
+
+  useEffect(() => {
+    onStatusChange?.({ count: filtered.length, extra: statusExtra });
+  }, [filtered.length, statusExtra, onStatusChange]);
+
+  useEffect(() => {
+    if (!hideCatalogFilters || !difficulty) {
+      onViewChromeChange?.(null);
+      return;
+    }
+    onViewChromeChange?.({
+      errorReady,
+      umap8Ready,
+      umap15Ready,
+      viewMode,
+      onViewMode: setViewMode,
+      activeProjection,
+      onErrorProjection: setErrorProjection,
+      metricsX,
+      metricsY,
+      onMetricsX: setMetricsX,
+      onMetricsY: setMetricsY,
+      metricsKeys,
+      axisKeys,
+      axes: difficulty.axes,
+    });
+    return () => onViewChromeChange?.(null);
+  }, [
+    hideCatalogFilters,
+    difficulty,
+    errorReady,
+    umap8Ready,
+    umap15Ready,
+    viewMode,
+    activeProjection,
+    metricsX,
+    metricsY,
+    metricsKeys,
+    axisKeys,
+    onViewChromeChange,
+  ]);
 
   const onSelectionChange = useCallback((samples: DifficultySample[]) => {
     setSelectedSamples(samples);
   }, []);
 
   const onFocus = useCallback((sample: DifficultySample | null) => {
-    setFocused(sample);
+    setFocused((prev) => {
+      if (sample && prev && sampleKey(prev) !== sampleKey(sample)) {
+        setRefB(prev);
+      }
+      return sample;
+    });
   }, []);
 
   const loading = difficulty === null && !loadError;
@@ -310,43 +349,28 @@ export default function DifficultyPanel({
     );
   }
 
-  const statusExtra = [
-    dataGeneration === "snr" ? "SNR" : "source count",
-    selectedSamples.length > 0 ? `${selectedSamples.length} selected` : "",
-    viewMode === "error" && errorReady
-      ? `error map (${activeProjection})`
-      : "metrics",
-    difficulty?.cutoff_hz ? `cutoff ${difficulty.cutoff_hz} Hz` : "",
-  ].filter(Boolean);
-
   const dataGenerationIdsForBar =
     availableDataGenerations.length > 1 ? availableDataGenerations : undefined;
 
-  return (
-    <div className="difficulty-panel">
+  let toolbar: ReactNode = null;
+  if (!hideCatalogFilters) {
+    toolbar = (
       <div className="difficulty-toolbar">
-        {!hideCatalogFilters ? (
-          <CatalogFilterBar
-            models={models}
-            modelFilter={modelFilter}
-            onModelFilter={onModelFilter}
-            tierFilter={tierFilter}
-            onTierFilter={setTierFilter}
-            dataGeneration={dataGeneration}
-            onDataGeneration={onDataGeneration}
-            availableDataGenerations={dataGenerationIdsForBar}
-            statusCount={filtered.length}
-            statusNounSingular="point"
-            statusNounPlural="points"
-            blurMode={blurMode}
-            statusExtra={statusExtra}
-          />
-        ) : (
-          <p className="count difficulty-status">
-            {filtered.length} point{filtered.length === 1 ? "" : "s"}
-            {statusExtra.length ? ` · ${statusExtra.join(" · ")}` : ""}
-          </p>
-        )}
+        <CatalogFilterBar
+          models={models}
+          modelFilter={modelFilter}
+          onModelFilter={onModelFilter}
+          tierFilter={tierFilter}
+          onTierFilter={setTierFilter}
+          dataGeneration={dataGeneration}
+          onDataGeneration={onDataGeneration}
+          availableDataGenerations={dataGenerationIdsForBar}
+          statusCount={filtered.length}
+          statusNounSingular="point"
+          statusNounPlural="points"
+          blurMode={blurMode}
+          statusExtra={statusExtra}
+        />
         <DifficultyViewControls
           errorReady={errorReady}
           umap8Ready={umap8Ready}
@@ -362,10 +386,15 @@ export default function DifficultyPanel({
           metricsKeys={metricsKeys}
           axisKeys={axisKeys}
           axes={difficulty!.axes}
-          compactAxes={hideCatalogFilters}
           showFullscreenLink
         />
       </div>
+    );
+  }
+
+  return (
+    <div className="difficulty-panel">
+      {toolbar}
 
       <div className="difficulty-split" ref={splitContainerRef}>
         <div className="difficulty-split-top" style={{ height: `${splitPct}%` }}>
@@ -387,60 +416,16 @@ export default function DifficultyPanel({
             />
           </div>
 
-          <aside className="difficulty-side-card" aria-label="Selection profile">
-            <div className="metrics-strip" aria-label="Filter means">
-              {Object.entries(stripMeans)
-                .filter(([key]) =>
-                  viewMode === "error" && errorReady
-                    ? key === "voice_sdr" || key === plotX || key === plotY
-                    : true,
-                )
-                .map(([key, value]) => (
-                  <div key={key} className="metric-chip">
-                    <span className="metric-key">{axisLabel(difficulty!.axes, key)}</span>
-                    <span className="metric-val">{value.toFixed(2)}</span>
-                  </div>
-                ))}
-              {!Object.keys(stripMeans).length ? (
-                <span className="muted">No means for current filter</span>
-              ) : null}
-            </div>
-
-            {selectedSamples.length > 0 ? (
-              <div className="lasso-means" aria-label="Lasso means">
-                <LassoMeanRow
-                  label="Selection"
-                  count={selectedSamples.length}
-                  means={selectionMeans}
-                  axes={difficulty!.axes}
-                />
-                <LassoMeanRow
-                  label="Rest"
-                  count={restSamples.length}
-                  means={restMeans}
-                  axes={difficulty!.axes}
-                />
-              </div>
-            ) : null}
-
-            <div className="difficulty-side-profile">
-              {focused && focusedItem ? (
-                <MixCard item={focusedItem} />
-              ) : focused && !focusedItem ? (
-                <section className="empty">
-                  <h2>{focused.id}</h2>
-                  <p className="muted">
-                    Metrics loaded, but this clip is missing from catalog.json — re-export UI
-                    samples.
-                  </p>
-                </section>
-              ) : (
-                <p className="muted difficulty-side-hint">
-                  Click a point or brush a region to inspect stems.
-                </p>
-              )}
-            </div>
-          </aside>
+          <SelectionStatsPanel
+            axes={difficulty!.axes}
+            filtered={filtered}
+            selected={selectedSamples}
+            rest={restSamples}
+            findItem={findItem}
+            refA={focused}
+            refB={refB}
+            tierLabel={tierLabel}
+          />
         </div>
 
         <div
@@ -460,61 +445,16 @@ export default function DifficultyPanel({
           <span className="difficulty-split-grip" />
         </div>
 
-        <section className="difficulty-gallery" aria-label="Selected mixes">
-          <div className="difficulty-gallery-bar">
-            <span>
-              {selectedSamples.length > 0
-                ? `Selection · ${selectedSamples.length}`
-                : focused
-                  ? "Focused"
-                  : "Gallery"}
-            </span>
-            {selectedSamples.length > 0 || focused ? (
-              <button type="button" className="shell-seg" onClick={clearSelection}>
-                Clear
-              </button>
-            ) : null}
-          </div>
-          <div className="difficulty-gallery-scroll">
-            {gallerySamples.length > 0 ? (
-              <div className="mix-grid difficulty-selection-grid">
-                {gallerySamples.map((sample) => {
-                  const item = findCatalogItem(catalogItems, sample, modelFilter);
-                  const key = sampleKey(sample);
-                  const isFocused = focusedId === key;
-                  if (!item) {
-                    return (
-                      <section
-                        key={key}
-                        className={`empty difficulty-selection-missing${isFocused ? " focused" : ""}`}
-                        onClick={() => setFocused(sample)}
-                      >
-                        <h2>{sample.id}</h2>
-                        <p className="muted">
-                          Metrics loaded, but this clip is missing from catalog.json — re-export UI
-                          samples.
-                        </p>
-                      </section>
-                    );
-                  }
-                  return (
-                    <div
-                      key={key}
-                      className={`difficulty-selection-item${isFocused ? " focused" : ""}`}
-                      onClick={() => setFocused(sample)}
-                    >
-                      <MixCard item={item} />
-                    </div>
-                  );
-                })}
-              </div>
-            ) : (
-              <p className="muted difficulty-gallery-empty">
-                Brush points on the map to fill this gallery. The scatter stays visible above.
-              </p>
-            )}
-          </div>
-        </section>
+        <SpectrogramGallery
+          filtered={filtered}
+          selected={selectedSamples}
+          rest={restSamples}
+          focused={focused}
+          findItem={findItem}
+          sampleKey={sampleKey}
+          onFocus={(sample) => setFocused(sample)}
+          onClear={clearSelection}
+        />
       </div>
     </div>
   );

@@ -17,9 +17,11 @@ type Props = {
   metricsKeys: string[];
   axisKeys: string[];
   axes: Record<string, AxisSpec>;
-  /** Compact inline X/Y labels for fullscreen bar. */
+  /** Compact inline X/Y labels for fullscreen / shell bar. */
   compactAxes?: boolean;
   showFullscreenLink?: boolean;
+  /** Single-row shell chrome (no FilterGroup titles). */
+  variant?: "stack" | "inline";
 };
 
 export default function DifficultyViewControls({
@@ -39,10 +41,117 @@ export default function DifficultyViewControls({
   axes,
   compactAxes = false,
   showFullscreenLink = false,
+  variant = "stack",
 }: Props) {
   const showProjection = viewMode === "error" && errorReady;
   const showAxes = viewMode === "metrics" || !errorReady;
   const axisOptions = metricsKeys.length ? metricsKeys : axisKeys;
+
+  if (variant === "inline") {
+    return (
+      <>
+        {errorReady ? (
+          <div className="shell-filter-group">
+            <span className="shell-filter-label">View</span>
+            <div className="shell-segment" role="tablist" aria-label="Difficulty view">
+              <button
+                type="button"
+                role="tab"
+                aria-selected={viewMode === "error"}
+                className={viewMode === "error" ? "shell-seg active" : "shell-seg"}
+                onClick={() => onViewMode("error")}
+              >
+                Error map
+              </button>
+              <button
+                type="button"
+                role="tab"
+                aria-selected={viewMode === "metrics"}
+                className={viewMode === "metrics" ? "shell-seg active" : "shell-seg"}
+                onClick={() => onViewMode("metrics")}
+              >
+                Metrics
+              </button>
+            </div>
+          </div>
+        ) : null}
+
+        {showProjection ? (
+          <div className="shell-filter-group">
+            <span className="shell-filter-label">Proj</span>
+            <div className="shell-segment" role="tablist" aria-label="Error projection">
+              <button
+                type="button"
+                role="tab"
+                aria-selected={activeProjection === "pca"}
+                className={activeProjection === "pca" ? "shell-seg active" : "shell-seg"}
+                onClick={() => onErrorProjection("pca")}
+                title={`Axes locked to ${errorProjectionLabel("pca")}`}
+              >
+                PCA
+              </button>
+              {umap8Ready ? (
+                <button
+                  type="button"
+                  role="tab"
+                  aria-selected={activeProjection === "umap8"}
+                  className={activeProjection === "umap8" ? "shell-seg active" : "shell-seg"}
+                  onClick={() => onErrorProjection("umap8")}
+                  title={`Axes locked to ${errorProjectionLabel("umap8")}`}
+                >
+                  UMAP-8
+                </button>
+              ) : null}
+              {umap15Ready ? (
+                <button
+                  type="button"
+                  role="tab"
+                  aria-selected={activeProjection === "umap15"}
+                  className={activeProjection === "umap15" ? "shell-seg active" : "shell-seg"}
+                  onClick={() => onErrorProjection("umap15")}
+                  title={`Axes locked to ${errorProjectionLabel("umap15")}`}
+                >
+                  UMAP-15
+                </button>
+              ) : null}
+            </div>
+          </div>
+        ) : null}
+
+        {showAxes ? (
+          <div className="shell-filter-group shell-filter-axes">
+            <span className="shell-filter-label">Axes</span>
+            <label className="shell-axis-field">
+              <span className="shell-axis-key">X</span>
+              <select value={metricsX} onChange={(e) => onMetricsX(e.target.value)}>
+                {axisOptions.map((key) => (
+                  <option key={key} value={key}>
+                    {axisLabel(axes, key)}
+                  </option>
+                ))}
+              </select>
+            </label>
+            <label className="shell-axis-field">
+              <span className="shell-axis-key">Y</span>
+              <select value={metricsY} onChange={(e) => onMetricsY(e.target.value)}>
+                {axisOptions.map((key) => (
+                  <option key={key} value={key}>
+                    {axisLabel(axes, key)}
+                  </option>
+                ))}
+              </select>
+            </label>
+          </div>
+        ) : null}
+
+        {showFullscreenLink ? (
+          <a className="shell-fullscreen-link" href="/difficulty">
+            Fullscreen
+          </a>
+        ) : null}
+      </>
+    );
+  }
 
   return (
     <div className="difficulty-view-controls">

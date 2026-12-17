@@ -1,4 +1,4 @@
-import { useMemo, useRef, useState } from "react";
+import { useEffect, useMemo, useRef, useState } from "react";
 import type { PointerEvent as ReactPointerEvent } from "react";
 import { TIER_COLORS, TIER_LEGEND } from "../filters/catalogFilters";
 import type { DifficultyCluster, DifficultySample } from "./types";
@@ -130,6 +130,7 @@ export default function ScatterPlot({
 }: Props) {
   const [hoverId, setHoverId] = useState<string | null>(null);
   const [marquee, setMarquee] = useState<Marquee | null>(null);
+  const wrapRef = useRef<HTMLDivElement | null>(null);
   const svgRef = useRef<SVGSVGElement | null>(null);
   const dragRef = useRef<{
     pointerId: number;
@@ -138,6 +139,30 @@ export default function ScatterPlot({
     moved: boolean;
   } | null>(null);
   const continuous = colorKey !== "tier";
+
+  /** Match container pixels so the SVG fills the map pane (no letterboxing). */
+  const [size, setSize] = useState({ w: width, h: height });
+  useEffect(() => {
+    if (fixedPixelSize) {
+      setSize({ w: width, h: height });
+      return;
+    }
+    const el = wrapRef.current;
+    if (!el) return;
+    const ro = new ResizeObserver((entries) => {
+      for (const entry of entries) {
+        const { width: w, height: h } = entry.contentRect;
+        if (w > 10 && h > 10) {
+          setSize({ w: Math.floor(w), h: Math.floor(h) });
+        }
+      }
+    });
+    ro.observe(el);
+    return () => ro.disconnect();
+  }, [fixedPixelSize, width, height]);
+
+  const plotW = fixedPixelSize ? width : size.w;
+  const plotH = fixedPixelSize ? height : size.h;
 
   const points: Point[] = useMemo(() => {
     const out: Point[] = [];
@@ -181,13 +206,13 @@ export default function ScatterPlot({
   }, [points]);
 
   const margin = {
-    top: 36,
-    right: showColorLegend ? (continuous ? 88 : 110) : 36,
-    bottom: 64,
-    left: 72,
+    top: 28,
+    right: showColorLegend ? (continuous ? 72 : 96) : 20,
+    bottom: 44,
+    left: 52,
   };
-  const innerW = width - margin.left - margin.right;
-  const innerH = height - margin.top - margin.bottom;
+  const innerW = Math.max(1, plotW - margin.left - margin.right);
+  const innerH = Math.max(1, plotH - margin.top - margin.bottom);
 
   const tierLegendItems = useMemo(() => {
     if (continuous) return [];
@@ -232,14 +257,16 @@ export default function ScatterPlot({
   const focusedPoint =
     points.find((p) => sampleKey(p.sample) === focusedId) ?? null;
 
-  const legendX = width - (continuous ? 56 : 96);
+  const legendX = plotW - (continuous ? 48 : 88);
   const legendY0 = margin.top + 8;
-  const legendH = innerH - 16;
+  const legendH = Math.max(1, innerH - 16);
 
   const wrapStyle = fixedPixelSize
-    ? { width, height, flex: "none" as const, minHeight: height }
+    ? { width: plotW, height: plotH, flex: "none" as const, minHeight: plotH }
     : undefined;
-  const svgStyle = fixedPixelSize ? { width, height } : undefined;
+  const svgStyle = fixedPixelSize
+    ? { width: plotW, height: plotH }
+    : { width: "100%", height: "100%", display: "block" };
 
   const hitTestRect = (box: Marquee): DifficultySample[] => {
     const left = Math.min(box.x0, box.x1);
@@ -343,13 +370,17 @@ export default function ScatterPlot({
       : null;
 
   return (
-    <div className={fixedPixelSize ? "scatter-wrap scatter-wrap--fixed" : "scatter-wrap"} style={wrapStyle}>
+    <div
+      ref={wrapRef}
+      className={fixedPixelSize ? "scatter-wrap scatter-wrap--fixed" : "scatter-wrap"}
+      style={wrapStyle}
+    >
       <svg
         ref={svgRef}
         className="scatter-svg"
-        viewBox={`0 0 ${width} ${height}`}
-        width={fixedPixelSize ? width : undefined}
-        height={fixedPixelSize ? height : undefined}
+        viewBox={`0 0 ${plotW} ${plotH}`}
+        width={fixedPixelSize ? plotW : undefined}
+        height={fixedPixelSize ? plotH : undefined}
         style={svgStyle}
         role="img"
         aria-label={`Scatter of ${axisLabel(axes, yKey)} vs ${axisLabel(axes, xKey)}`}
@@ -360,8 +391,8 @@ export default function ScatterPlot({
         <rect
           x={0}
           y={0}
-          width={width}
-          height={height}
+          width={plotW}
+          height={plotH}
           className="scatter-bg"
           onPointerDown={onBgPointerDown}
         />
@@ -415,7 +446,7 @@ export default function ScatterPlot({
 
         <text
           x={margin.left + innerW / 2}
-          y={height - 16}
+          y={plotH - 12}
           className="scatter-axis-label"
           textAnchor="middle"
         >

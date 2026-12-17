@@ -1,11 +1,12 @@
-import { useEffect, useMemo, useState } from "react";
+import { useCallback, useEffect, useMemo, useState } from "react";
 import AppHeader, { type PageId } from "./components/AppHeader";
 import MixCard from "./components/MixCard";
 import VoiceCard from "./components/VoiceCard";
 import ImportPanel from "./components/ImportPanel";
 import CatalogFilterBar from "./components/filters/CatalogFilterBar";
 import StickyPlayerDock from "./components/StickyPlayerDock";
-import DifficultyPanel from "./difficulty/DifficultyPanel";
+import DifficultyPanel, { type DifficultyViewChrome } from "./difficulty/DifficultyPanel";
+import DifficultyViewControls from "./difficulty/DifficultyViewControls";
 import {
   DATA_GENERATION_FILTERS,
   defaultDataGeneration,
@@ -70,6 +71,11 @@ export default function App() {
   const [dataGeneration, setDataGeneration] = useState<DataGeneration>("source_count");
   const [filter, setFilter] = useState<TierFilterId>("all");
   const [modelFilter, setModelFilter] = useState<string | null>(null);
+  const [difficultyStatus, setDifficultyStatus] = useState<{
+    count: number;
+    extra: string[];
+  } | null>(null);
+  const [viewChrome, setViewChrome] = useState<DifficultyViewChrome | null>(null);
 
   useEffect(() => {
     fetch("/catalog.json")
@@ -112,6 +118,13 @@ export default function App() {
     setFilter("all");
   }, [dataGeneration]);
 
+  useEffect(() => {
+    if (page !== "difficulty") {
+      setViewChrome(null);
+      setDifficultyStatus(null);
+    }
+  }, [page]);
+
   const visibleMixes = useMemo(() => {
     let items = catalog?.items ?? [];
     items = items.filter((item) => itemDataGeneration(item) === dataGeneration);
@@ -127,6 +140,23 @@ export default function App() {
   const dataGenerationIdsForBar =
     availableDataGenerations.length > 1 ? availableDataGenerations : undefined;
   const showCatalogFilters = page === "mixes" || page === "difficulty";
+
+  const onStatusChange = useCallback((info: { count: number; extra: string[] }) => {
+    setDifficultyStatus(info);
+  }, []);
+
+  const onViewChromeChange = useCallback((chrome: DifficultyViewChrome | null) => {
+    setViewChrome(chrome);
+  }, []);
+
+  const filterStatusCount =
+    page === "difficulty" ? (difficultyStatus?.count ?? 0) : visibleMixes.length;
+  const filterStatusNounSingular = page === "difficulty" ? "point" : "mix";
+  const filterStatusNounPlural = page === "difficulty" ? "points" : "mixes";
+  const filterStatusExtra =
+    page === "difficulty"
+      ? (difficultyStatus?.extra ?? [])
+      : [dataGeneration === "snr" ? "SNR" : "source count"];
 
   return (
     <SharedPlayerProvider enableShortcuts>
@@ -149,11 +179,33 @@ export default function App() {
             dataGeneration={dataGeneration}
             onDataGeneration={setDataGeneration}
             availableDataGenerations={dataGenerationIdsForBar}
-            statusCount={visibleMixes.length}
-            statusNounSingular="mix"
-            statusNounPlural="mixes"
+            statusCount={filterStatusCount}
+            statusNounSingular={filterStatusNounSingular}
+            statusNounPlural={filterStatusNounPlural}
             blurMode={catalog?.blur_mode ?? null}
-            statusExtra={[dataGeneration === "snr" ? "SNR" : "source count"]}
+            statusExtra={filterStatusExtra}
+            trailing={
+              page === "difficulty" && viewChrome ? (
+                <DifficultyViewControls
+                  variant="inline"
+                  errorReady={viewChrome.errorReady}
+                  umap8Ready={viewChrome.umap8Ready}
+                  umap15Ready={viewChrome.umap15Ready}
+                  viewMode={viewChrome.viewMode}
+                  onViewMode={viewChrome.onViewMode}
+                  activeProjection={viewChrome.activeProjection}
+                  onErrorProjection={viewChrome.onErrorProjection}
+                  metricsX={viewChrome.metricsX}
+                  metricsY={viewChrome.metricsY}
+                  onMetricsX={viewChrome.onMetricsX}
+                  onMetricsY={viewChrome.onMetricsY}
+                  metricsKeys={viewChrome.metricsKeys}
+                  axisKeys={viewChrome.axisKeys}
+                  axes={viewChrome.axes}
+                  showFullscreenLink
+                />
+              ) : null
+            }
           />
         ) : null}
 
@@ -176,6 +228,8 @@ export default function App() {
                 tierFilter={filter}
                 onTierFilter={setFilter}
                 hideCatalogFilters
+                onStatusChange={onStatusChange}
+                onViewChromeChange={onViewChromeChange}
               />
             </div>
           ) : page === "mixes" ? (
