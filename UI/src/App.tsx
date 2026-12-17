@@ -1,8 +1,10 @@
 import { useEffect, useMemo, useState } from "react";
+import AppHeader, { type PageId } from "./components/AppHeader";
 import MixCard from "./components/MixCard";
 import VoiceCard from "./components/VoiceCard";
 import ImportPanel from "./components/ImportPanel";
 import CatalogFilterBar from "./components/filters/CatalogFilterBar";
+import StickyPlayerDock from "./components/StickyPlayerDock";
 import DifficultyPanel from "./difficulty/DifficultyPanel";
 import {
   DATA_GENERATION_FILTERS,
@@ -12,13 +14,6 @@ import {
 } from "./filters/catalogFilters";
 import { SharedPlayerProvider } from "./hooks/useSharedPlayer";
 import type { Catalog, CatalogItem, CatalogModel, DataGeneration } from "./types";
-
-const PAGE_TABS = [
-  { id: "mixes" as const, label: "Mixes" },
-  { id: "difficulty" as const, label: "Difficulty" },
-  { id: "voices" as const, label: "Voices" },
-  { id: "import" as const, label: "Import" },
-];
 
 const GENERATE_COMMAND = `python scripts/pipeline/generate_ui_samples.py`;
 
@@ -71,7 +66,7 @@ function EmptyState({ title, body }: { title: string; body: string }) {
 export default function App() {
   const [catalog, setCatalog] = useState<Catalog | null>(null);
   const [loadError, setLoadError] = useState(false);
-  const [page, setPage] = useState<"mixes" | "difficulty" | "voices" | "import">("mixes");
+  const [page, setPage] = useState<PageId>("difficulty");
   const [dataGeneration, setDataGeneration] = useState<DataGeneration>("source_count");
   const [filter, setFilter] = useState<TierFilterId>("all");
   const [modelFilter, setModelFilter] = useState<string | null>(null);
@@ -131,104 +126,102 @@ export default function App() {
   const voicesEmpty = loadError || (catalog !== null && voices.length === 0);
   const dataGenerationIdsForBar =
     availableDataGenerations.length > 1 ? availableDataGenerations : undefined;
+  const showCatalogFilters = page === "mixes" || page === "difficulty";
 
   return (
-    <div className="page">
-      <header className="hero">
-        <p className="eyebrow">Listening UI</p>
-        <h1>Voice anonymization listener</h1>
-        <p className="lede">
-          {page === "mixes"
-            ? "Scan mix spectrograms (mix / anonymized / voice / background). Click a spectrogram to play."
-            : page === "difficulty"
-              ? "Compare separation difficulty across mixes — scatter by feature axes, then drill into stems."
-              : page === "voices"
-                ? "Clean speech (no background) vs the same utterance after blur only."
-                : "Upload your own clip and run separate, blur, or the full pipeline."}
-        </p>
-      </header>
+    <SharedPlayerProvider enableShortcuts>
+      <div className="app-shell">
+        <AppHeader
+          page={page}
+          onPage={setPage}
+          catalog={catalog}
+          loading={loading}
+        />
 
-      <div className="tabs" role="tablist" aria-label="Sample type">
-        {PAGE_TABS.map((option) => (
-          <button
-            key={option.id}
-            type="button"
-            role="tab"
-            aria-selected={page === option.id}
-            className={page === option.id ? "tab active" : "tab"}
-            onClick={() => setPage(option.id)}
-          >
-            {option.label}
-          </button>
-        ))}
+        {showCatalogFilters ? (
+          <CatalogFilterBar
+            compact
+            models={models}
+            modelFilter={modelFilter}
+            onModelFilter={setModelFilter}
+            tierFilter={filter}
+            onTierFilter={setFilter}
+            dataGeneration={dataGeneration}
+            onDataGeneration={setDataGeneration}
+            availableDataGenerations={dataGenerationIdsForBar}
+            statusCount={visibleMixes.length}
+            statusNounSingular="mix"
+            statusNounPlural="mixes"
+            blurMode={catalog?.blur_mode ?? null}
+            statusExtra={[dataGeneration === "snr" ? "SNR" : "source count"]}
+          />
+        ) : null}
+
+        <main className="app-main">
+          {page === "import" ? (
+            <div className="pane pane-import">
+              <ImportPanel />
+            </div>
+          ) : page === "difficulty" ? (
+            <div className="pane pane-difficulty">
+              <DifficultyPanel
+                catalogItems={catalog?.items ?? []}
+                models={models}
+                modelFilter={modelFilter}
+                onModelFilter={setModelFilter}
+                blurMode={catalog?.blur_mode ?? null}
+                dataGeneration={dataGeneration}
+                onDataGeneration={setDataGeneration}
+                availableDataGenerations={availableDataGenerations}
+                tierFilter={filter}
+                onTierFilter={setFilter}
+                hideCatalogFilters
+              />
+            </div>
+          ) : page === "mixes" ? (
+            <div className="pane pane-mixes">
+              {loading ? (
+                <p className="count">Loading catalog…</p>
+              ) : mixesEmpty ? (
+                <EmptyState
+                  title="No mix samples yet"
+                  body="Generate mixes if needed, then run the exporter so this page can load spectrograms and stems."
+                />
+              ) : (
+                <div className="mix-grid">
+                  {visibleMixes.map((item) => (
+                    <MixCard key={`${item.model ?? "default"}:${item.id}`} item={item} />
+                  ))}
+                </div>
+              )}
+            </div>
+          ) : (
+            <div className="pane pane-voices">
+              {loading ? (
+                <p className="count">Loading catalog…</p>
+              ) : voicesEmpty ? (
+                <EmptyState
+                  title="No voice samples yet"
+                  body="Run the exporter with LibriSpeech available (default datasets/LibriSpeech/test-clean). Voices are blurred in isolation — no U-Net, no background."
+                />
+              ) : (
+                <>
+                  <p className="count pane-count">
+                    {voices.length} voice{voices.length === 1 ? "" : "s"}
+                  </p>
+                  <div className="list">
+                    {voices.map((item) => (
+                      <VoiceCard key={item.id} item={item} />
+                    ))}
+                  </div>
+                </>
+              )}
+            </div>
+          )}
+        </main>
+
+        <StickyPlayerDock />
       </div>
-
-      {page === "import" ? (
-        <ImportPanel />
-      ) : page === "difficulty" ? (
-        <DifficultyPanel
-          catalogItems={catalog?.items ?? []}
-          models={models}
-          modelFilter={modelFilter}
-          onModelFilter={setModelFilter}
-          blurMode={catalog?.blur_mode ?? null}
-          dataGeneration={dataGeneration}
-          onDataGeneration={setDataGeneration}
-          availableDataGenerations={availableDataGenerations}
-        />
-      ) : page === "mixes" ? (
-        <>
-          {loading ? (
-            <p className="count">Loading catalog…</p>
-          ) : (
-            <CatalogFilterBar
-              models={models}
-              modelFilter={modelFilter}
-              onModelFilter={setModelFilter}
-              tierFilter={filter}
-              onTierFilter={setFilter}
-              dataGeneration={dataGeneration}
-              onDataGeneration={setDataGeneration}
-              availableDataGenerations={dataGenerationIdsForBar}
-              statusCount={visibleMixes.length}
-              blurMode={catalog?.blur_mode ?? null}
-              statusExtra={[dataGeneration === "snr" ? "SNR" : "source count"]}
-            />
-          )}
-          {loading ? null : mixesEmpty ? (
-            <EmptyState
-              title="No mix samples yet"
-              body="Generate mixes if needed, then run the exporter so this page can load spectrograms and stems."
-            />
-          ) : (
-            <SharedPlayerProvider>
-              <div className="mix-grid">
-                {visibleMixes.map((item) => (
-                  <MixCard key={`${item.model ?? "default"}:${item.id}`} item={item} />
-                ))}
-              </div>
-            </SharedPlayerProvider>
-          )}
-        </>
-      ) : loading ? (
-        <p className="count">Loading catalog…</p>
-      ) : voicesEmpty ? (
-        <EmptyState
-          title="No voice samples yet"
-          body="Run the exporter with LibriSpeech available (default datasets/LibriSpeech/test-clean). Voices are blurred in isolation — no U-Net, no background."
-        />
-      ) : (
-        <>
-          <p className="count">
-            {voices.length} voice{voices.length === 1 ? "" : "s"}
-          </p>
-          <div className="list">
-            {voices.map((item) => (
-              <VoiceCard key={item.id} item={item} />
-            ))}
-          </div>
-        </>
-      )}
-    </div>
+    </SharedPlayerProvider>
   );
 }

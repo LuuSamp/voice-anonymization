@@ -1,5 +1,5 @@
 import type { CatalogItem, LabeledSource, StemKey, StemPaths } from "../types";
-import { useSharedPlayer } from "../hooks/useSharedPlayer";
+import { useSharedPlayer, type PlayerStemOption } from "../hooks/useSharedPlayer";
 import SpecTile from "./SpecTile";
 
 const STEM_ORDER: { key: StemKey; label: string }[] = [
@@ -48,6 +48,12 @@ export default function MixCard({ item }: { item: CatalogItem }) {
     : null;
   const playingLabel = STEM_ORDER.find((s) => s.key === playingStem)?.label;
 
+  const stemOptions: PlayerStemOption[] = STEM_ORDER.flatMap(({ key, label }) => {
+    const stem = stems[key];
+    if (!stem?.wav) return [];
+    return [{ key, label, id: `${item.id}:${key}`, src: stem.wav }];
+  });
+
   const sonycLabels = [
     ...item.background.labels,
     ...item.interferers.flatMap((s: LabeledSource) => s.labels),
@@ -73,6 +79,13 @@ export default function MixCard({ item }: { item: CatalogItem }) {
               wavUrl={stem.wav}
               specUrl={stem.spec}
               missingHint="No spectrogram — re-export catalog"
+              trackMeta={{
+                title: item.id,
+                stemKey: key,
+                stemLabel: label,
+                badge: badgeText,
+                stems: stemOptions,
+              }}
             />
           );
         })}

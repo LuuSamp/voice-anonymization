@@ -1,6 +1,6 @@
 import { useEffect, useRef, useState } from "react";
 import { BLUR_MODE_LABELS } from "../filters/catalogFilters";
-import { SharedPlayerProvider, useSharedPlayer } from "../hooks/useSharedPlayer";
+import { useSharedPlayer, type PlayerStemOption } from "../hooks/useSharedPlayer";
 import SpecTile from "./SpecTile";
 
 type BlurMode = "cascade" | "low_pass" | "mfcc";
@@ -81,6 +81,12 @@ function orderStems(keys: string[]): string[] {
 function ImportResultGrid({ stems }: { stems: StemRow[] }) {
   const { playingId } = useSharedPlayer();
   const playing = stems.find((stem) => playingId === `import:${stem.key}`);
+  const stemOptions: PlayerStemOption[] = stems.map((stem) => ({
+    key: stem.key,
+    label: stem.label,
+    id: `import:${stem.key}`,
+    src: stem.wavUrl,
+  }));
 
   return (
     <div className="import-result">
@@ -92,6 +98,12 @@ function ImportResultGrid({ stems }: { stems: StemRow[] }) {
             label={stem.label}
             wavUrl={stem.wavUrl}
             specUrl={stem.specUrl}
+            trackMeta={{
+              title: "Import",
+              stemKey: stem.key,
+              stemLabel: stem.label,
+              stems: stemOptions,
+            }}
           />
         ))}
       </div>
@@ -318,11 +330,7 @@ export default function ImportPanel() {
         </div>
       ) : null}
 
-      {stems.length && hasSpecs ? (
-        <SharedPlayerProvider>
-          <ImportResultGrid stems={stems} />
-        </SharedPlayerProvider>
-      ) : null}
+      {stems.length && hasSpecs ? <ImportResultGrid stems={stems} /> : null}
 
       {stems.length && !hasSpecs ? (
         <div className="players import-players">

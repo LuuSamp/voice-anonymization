@@ -1,4 +1,4 @@
-import { useSharedPlayer } from "../hooks/useSharedPlayer";
+import { useSharedPlayer, type PlayerTrackMeta } from "../hooks/useSharedPlayer";
 
 export type SpecTileProps = {
   playId: string;
@@ -6,6 +6,7 @@ export type SpecTileProps = {
   wavUrl: string;
   specUrl?: string;
   missingHint?: string;
+  trackMeta?: PlayerTrackMeta;
 };
 
 export default function SpecTile({
@@ -14,6 +15,7 @@ export default function SpecTile({
   wavUrl,
   specUrl = "",
   missingHint = "No spectrogram",
+  trackMeta,
 }: SpecTileProps) {
   const { playingId, toggle } = useSharedPlayer();
   const active = playingId === playId;
@@ -29,7 +31,15 @@ export default function SpecTile({
       ]
         .filter(Boolean)
         .join(" ")}
-      onClick={() => toggle(playId, wavUrl)}
+      onClick={() =>
+        toggle(playId, wavUrl, {
+          title: trackMeta?.title ?? playId.split(":")[0] ?? playId,
+          stemKey: trackMeta?.stemKey,
+          stemLabel: trackMeta?.stemLabel ?? label,
+          badge: trackMeta?.badge,
+          stems: trackMeta?.stems,
+        })
+      }
       aria-pressed={active}
       title={`Play ${label}`}
     >
