@@ -154,16 +154,12 @@ export default function AppHeader({
             </div>
             <ul className="app-help-list">
               <li>
-                <span>Play / Pause</span>
-                <kbd>Space</kbd>
+                <span>Play a stem</span>
+                <span className="muted">Click a spectrogram</span>
               </li>
               <li>
-                <span>Switch mix stems</span>
-                <kbd>1 – 4</kbd>
-              </li>
-              <li>
-                <span>Stop</span>
-                <kbd>Esc</kbd>
+                <span>Brush selection</span>
+                <span className="muted">Drag on the map</span>
               </li>
             </ul>
           </div>

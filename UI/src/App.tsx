@@ -4,7 +4,6 @@ import MixCard from "./components/MixCard";
 import VoiceCard from "./components/VoiceCard";
 import ImportPanel from "./components/ImportPanel";
 import CatalogFilterBar from "./components/filters/CatalogFilterBar";
-import StickyPlayerDock from "./components/StickyPlayerDock";
 import DifficultyPanel, { type DifficultyViewChrome } from "./difficulty/DifficultyPanel";
 import DifficultyViewControls from "./difficulty/DifficultyViewControls";
 import {
@@ -159,7 +158,7 @@ export default function App() {
       : [dataGeneration === "snr" ? "SNR" : "source count"];
 
   return (
-    <SharedPlayerProvider enableShortcuts>
+    <SharedPlayerProvider>
       <div className="app-shell">
         <AppHeader
           page={page}
@@ -202,7 +201,6 @@ export default function App() {
                   metricsKeys={viewChrome.metricsKeys}
                   axisKeys={viewChrome.axisKeys}
                   axes={viewChrome.axes}
-                  showFullscreenLink
                 />
               ) : null
             }
@@ -273,8 +271,6 @@ export default function App() {
             </div>
           )}
         </main>
-
-        <StickyPlayerDock />
       </div>
     </SharedPlayerProvider>
   );

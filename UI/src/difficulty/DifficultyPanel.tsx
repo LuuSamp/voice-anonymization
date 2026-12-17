@@ -386,7 +386,6 @@ export default function DifficultyPanel({
           metricsKeys={metricsKeys}
           axisKeys={axisKeys}
           axes={difficulty!.axes}
-          showFullscreenLink
         />
       </div>
     );

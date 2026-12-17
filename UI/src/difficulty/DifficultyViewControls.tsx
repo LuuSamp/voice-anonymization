@@ -19,7 +19,6 @@ type Props = {
   axes: Record<string, AxisSpec>;
   /** Compact inline X/Y labels for fullscreen / shell bar. */
   compactAxes?: boolean;
-  showFullscreenLink?: boolean;
   /** Single-row shell chrome (no FilterGroup titles). */
   variant?: "stack" | "inline";
 };
@@ -40,7 +39,6 @@ export default function DifficultyViewControls({
   axisKeys,
   axes,
   compactAxes = false,
-  showFullscreenLink = false,
   variant = "stack",
 }: Props) {
   const showProjection = viewMode === "error" && errorReady;
@@ -143,12 +141,6 @@ export default function DifficultyViewControls({
             </label>
           </div>
         ) : null}
-
-        {showFullscreenLink ? (
-          <a className="shell-fullscreen-link" href="/difficulty">
-            Fullscreen
-          </a>
-        ) : null}
       </>
     );
   }
@@ -246,12 +238,6 @@ export default function DifficultyViewControls({
             </label>
           </div>
         </FilterGroup>
-      ) : null}
-
-      {showFullscreenLink ? (
-        <p className="difficulty-fullscreen-link">
-          <a href="/difficulty">Open fullscreen map →</a>
-        </p>
       ) : null}
     </div>
   );
