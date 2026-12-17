@@ -333,7 +333,7 @@ export default function DifficultyPanel({
               onFocus={onFocus}
               colorKey={colorKey}
               showCentroids={viewMode === "metrics" || !errorReady}
-              showColorLegend={viewMode === "error" && errorReady}
+              showColorLegend
               fixedDomains={fixedDomains}
             />
             <div className="metrics-strip" aria-label="Filter means">

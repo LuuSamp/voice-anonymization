@@ -243,7 +243,7 @@ export default function DifficultyFullscreenPage() {
           enableMarquee={false}
           colorKey={colorKey}
           showCentroids={viewMode === "metrics" || !errorReady}
-          showColorLegend={viewMode === "error" && errorReady}
+          showColorLegend
           width={CANVAS_W}
           height={CANVAS_H}
           pointRadius={7}
